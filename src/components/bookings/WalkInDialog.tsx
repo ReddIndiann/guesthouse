@@ -17,6 +17,8 @@ import { formatMoney } from '../../utils/currency'
 import {
   calculateBookingTotal,
   formatBookingRateLabel,
+  getHourlyTiers,
+  getRateBand,
   RATE_TYPE_LABELS,
   roomHasAirConditioning,
 } from '../../utils/pricing'
@@ -37,7 +39,7 @@ export function WalkInDialog({ open, onClose, preselectedRoomId }: WalkInDialogP
   const { rooms, settings, bookings, createBooking } = useGuestplace()
 
   const isAirbnb = settings.propertyType === 'airbnb'
-  const isHotel = settings.propertyType === 'hotel'
+  const isHotel = settings.propertyType === 'hotel' || settings.propertyType === 'resort'
   const isNightlyModel = isAirbnb || isHotel
 
   const today = todayISO()
@@ -62,7 +64,20 @@ export function WalkInDialog({ open, onClose, preselectedRoomId }: WalkInDialogP
   const [momoProvider, setMomoProvider] = useState<'mtn' | 'telecel' | 'at'>('mtn')
   const [paymentReference, setPaymentReference] = useState('')
   const [amountPaid, setAmountPaid] = useState('')
+  const [useCustomPrice, setUseCustomPrice] = useState(false)
+  const [customPriceText, setCustomPriceText] = useState('')
+  const [customPriceReason, setCustomPriceReason] = useState('')
   const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    setRoomId(preselectedRoomId ?? '')
+    setStep(preselectedRoomId ? 'rate' : 'room')
+    setRateType(isNightlyModel ? 'nightly' : 'per_hour')
+    setUseCustomPrice(false)
+    setCustomPriceText('')
+    setCustomPriceReason('')
+  }, [open, preselectedRoomId, isNightlyModel])
   const [error, setError] = useState<string | null>(null)
   const [receiptBooking, setReceiptBooking] = useState<Booking | null>(null)
   const [pendingReceiptId, setPendingReceiptId] = useState<string | null>(null)
@@ -96,7 +111,7 @@ export function WalkInDialog({ open, onClose, preselectedRoomId }: WalkInDialogP
     return defaultWalkInSlot(rateType, settings, rateType === 'per_hour' ? hours : undefined)
   }, [selectedRoom, rateType, hours, nights, settings])
 
-  const total = useMemo(() => {
+  const standardTotal = useMemo(() => {
     if (!selectedRoom || !slot) return 0
     return calculateBookingTotal(settings.rates, selectedRoom, rateType, {
       hours: rateType === 'per_hour' ? hours : undefined,
@@ -108,11 +123,22 @@ export function WalkInDialog({ open, onClose, preselectedRoomId }: WalkInDialogP
     })
   }, [selectedRoom, slot, settings, rateType, hours, nights, isAirbnb])
 
+  const parsedCustomPrice =
+    useCustomPrice && customPriceText.trim() !== '' ? Number(customPriceText) : undefined
+  const hasValidCustomPrice =
+    parsedCustomPrice !== undefined && !Number.isNaN(parsedCustomPrice) && parsedCustomPrice >= 0
+  const total = hasValidCustomPrice ? parsedCustomPrice : standardTotal
+
+  const activeHourlyTiers = useMemo(() => {
+    if (!selectedRoom) return []
+    return getHourlyTiers(getRateBand(settings.rates, selectedRoom))
+  }, [selectedRoom, settings.rates])
+
   const reset = () => {
     setStep(preselectedRoomId ? 'rate' : 'room')
     setRoomId(preselectedRoomId ?? '')
-    setRateType(isNightlyModel ? 'nightly' : 'two_hours')
-    setHours(1)
+    setRateType(isNightlyModel ? 'nightly' : 'per_hour')
+    setHours(2)
     setNights(1)
     setDoorCode('')
     setName('')
@@ -122,6 +148,9 @@ export function WalkInDialog({ open, onClose, preselectedRoomId }: WalkInDialogP
     setMomoProvider('mtn')
     setPaymentReference('')
     setAmountPaid('')
+    setUseCustomPrice(false)
+    setCustomPriceText('')
+    setCustomPriceReason('')
     setError(null)
   }
 
@@ -132,6 +161,16 @@ export function WalkInDialog({ open, onClose, preselectedRoomId }: WalkInDialogP
 
   const handleComplete = async () => {
     if (!roomId || !name.trim() || !slot) return
+    if (useCustomPrice) {
+      if (!hasValidCustomPrice) {
+        setError('Enter a valid adjusted price')
+        return
+      }
+      if (parsedCustomPrice !== standardTotal && !customPriceReason.trim()) {
+        setError('Please add a short reason for the adjusted price')
+        return
+      }
+    }
     const paid = amountPaid === '' ? total : Number(amountPaid)
     if (Number.isNaN(paid) || paid < 0 || paid > total) {
       setError('Invalid payment amount')
@@ -152,6 +191,14 @@ export function WalkInDialog({ open, onClose, preselectedRoomId }: WalkInDialogP
         nights: (rateType === 'nightly' || rateType === 'full_day') ? nights : undefined,
         cleaningFee: isAirbnb ? (settings.airbnbRates?.cleaningFee ?? 0) : undefined,
         doorCode: doorCode.trim() || undefined,
+        customPriceOverride:
+          useCustomPrice && hasValidCustomPrice && parsedCustomPrice !== standardTotal
+            ? parsedCustomPrice
+            : undefined,
+        customPriceReason:
+          useCustomPrice && hasValidCustomPrice && parsedCustomPrice !== standardTotal
+            ? customPriceReason.trim()
+            : undefined,
         amountPaid: paid,
         paymentMethod,
         momoProvider: paymentMethod === 'momo' ? momoProvider : undefined,
@@ -256,8 +303,8 @@ export function WalkInDialog({ open, onClose, preselectedRoomId }: WalkInDialogP
                 </div>
               ) : (
                 <>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                    {(['two_hours', 'per_hour', 'full_day'] as BookingRateType[]).map((type) => (
+                  <div className="grid grid-cols-2 gap-2">
+                    {(['per_hour', 'full_day'] as BookingRateType[]).map((type) => (
                       <button
                         key={type}
                         type="button"
@@ -273,22 +320,44 @@ export function WalkInDialog({ open, onClose, preselectedRoomId }: WalkInDialogP
                     ))}
                   </div>
                   {rateType === 'per_hour' && (
-                    <div className="flex items-center justify-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setHours((h) => Math.max(1, h - 1))}
-                        className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--color-line)] text-lg"
-                      >
-                        −
-                      </button>
-                      <span className="min-w-[4rem] text-center text-lg font-semibold">{hours}h</span>
-                      <button
-                        type="button"
-                        onClick={() => setHours((h) => Math.min(3, h + 1))}
-                        className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--color-line)] text-lg"
-                      >
-                        +
-                      </button>
+                    <div className="space-y-3 rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)]/60 p-3">
+                      {activeHourlyTiers.length > 0 && (
+                        <div className="flex flex-wrap justify-center gap-1.5">
+                          {activeHourlyTiers.map((tier) => (
+                            <button
+                              key={tier.hours}
+                              type="button"
+                              onClick={() => setHours(tier.hours)}
+                              className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                                hours === tier.hours
+                                  ? 'border-[var(--color-accent)] bg-[var(--color-accent)] text-white'
+                                  : 'border-[var(--color-line)] bg-white text-[var(--color-ink)] hover:border-[var(--color-accent)]'
+                              }`}
+                            >
+                              {tier.hours}h{tier.label ? ` · ${tier.label}` : ''} ({formatMoney(tier.price)})
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="flex items-center justify-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setHours((h) => Math.max(1, h - 1))}
+                          className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--color-line)] bg-white text-lg font-bold"
+                        >
+                          −
+                        </button>
+                        <span className="min-w-[5rem] text-center text-lg font-semibold">
+                          {hours} {hours === 1 ? 'hour' : 'hours'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setHours((h) => Math.min(23, h + 1))}
+                          className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--color-line)] bg-white text-lg font-bold"
+                        >
+                          +
+                        </button>
+                      </div>
                     </div>
                   )}
                   {rateType === 'full_day' && (
@@ -316,9 +385,69 @@ export function WalkInDialog({ open, onClose, preselectedRoomId }: WalkInDialogP
               )}
 
               {slot && (
-                <p className="text-center text-2xl font-semibold text-[var(--color-ink)]">
-                  {formatMoney(total)}
-                </p>
+                <div className="rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)] p-3 space-y-2.5 text-center">
+                  <div>
+                    <p className="text-2xl font-semibold text-[var(--color-ink)]">
+                      {formatMoney(total)}
+                    </p>
+                    {useCustomPrice && hasValidCustomPrice && parsedCustomPrice !== standardTotal && (
+                      <p className="text-[11px] font-medium text-amber-800 mt-0.5">
+                        Adjusted from standard {formatMoney(standardTotal)} · logged in audit
+                      </p>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !useCustomPrice
+                      setUseCustomPrice(next)
+                      if (next && !customPriceText) {
+                        setCustomPriceText(String(standardTotal))
+                      }
+                    }}
+                    className="text-xs font-medium text-[var(--color-accent)] hover:underline"
+                  >
+                    {useCustomPrice ? 'Reset to standard rate' : 'Adjust / custom price'}
+                  </button>
+
+                  {useCustomPrice && (
+                    <div className="space-y-2 border-t border-[var(--color-line)] pt-2.5 text-left">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-medium text-[var(--color-muted)]">₵</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={customPriceText}
+                          onChange={(e) => setCustomPriceText(e.target.value)}
+                          placeholder={String(standardTotal)}
+                          className="w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-1.5 text-sm font-semibold"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        value={customPriceReason}
+                        onChange={(e) => setCustomPriceReason(e.target.value)}
+                        placeholder="Reason (e.g. Regular guest, Negotiated rate)"
+                        className="w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-1.5 text-xs"
+                      />
+                      <div className="flex flex-wrap gap-1">
+                        {['Regular guest', 'Negotiated rate', 'Room condition', 'Manager discount'].map(
+                          (preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => setCustomPriceReason(preset)}
+                              className="rounded-full border border-[var(--color-line)] bg-white px-2 py-0.5 text-[10px] text-[var(--color-muted)] hover:border-[var(--color-accent)] hover:text-[var(--color-ink)]"
+                            >
+                              {preset}
+                            </button>
+                          ),
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
               <div className="flex gap-2">
                 {!preselectedRoomId && (

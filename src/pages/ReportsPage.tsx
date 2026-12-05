@@ -74,7 +74,7 @@ export function ReportsPage() {
     return Object.entries(map).sort((a, b) => (b[1] || 0) - (a[1] || 0)) as [ExpenseCategory, number][]
   }, [periodExpenses])
 
-  const rateTypes: BookingRateType[] = ['full_day', 'two_hours', 'per_hour']
+  const rateTypes: BookingRateType[] = ['nightly', 'full_day', 'two_hours', 'per_hour']
 
   return (
     <div>

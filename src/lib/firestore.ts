@@ -20,7 +20,7 @@ import type { User } from 'firebase/auth'
 import { seedDefaultRoles, ensureSystemAdminRole } from './accessControl'
 import type { StaffProfile } from '../types/auth'
 import { SYSTEM_ADMIN_ROLE_ID } from '../types/auth'
-import type { Booking, BranchExpense, Communication, Guest, HousekeepingChecklistItem, MessageTemplate, MessageTemplateInput, MoMoProvider, NewBookingInput, NewCommunicationInput, PaymentMethod, PropertySettings, Room, RoomInput, RoomStatus } from '../types'
+import type { Booking, BranchExpense, Communication, Guest, HousekeepingChecklistItem, MessageTemplate, MessageTemplateInput, MoMoProvider, NewBookingInput, NewCommunicationInput, NewWaitlistInput, PaymentMethod, PropertySettings, Room, RoomInput, RoomStatus, WaitlistEntry, WaitlistStatus } from '../types'
 import {
   DEFAULT_AIRBNB_RATES,
   DEFAULT_HOUSEKEEPING_CHECKLIST,
@@ -35,7 +35,7 @@ import { calculateBookingTotal, mergePropertyRates, roomHasAirConditioning } fro
 import { syncPublicPropertyListing } from './publicListings'
 import { db } from './firebase'
 
-type PropertyCollection = 'rooms' | 'guests' | 'bookings' | 'communications' | 'messageTemplates' | 'expenses'
+type PropertyCollection = 'rooms' | 'guests' | 'bookings' | 'communications' | 'messageTemplates' | 'expenses' | 'waitlist'
 
 function propertyDoc(propertyId: string) {
   return doc(db, 'properties', propertyId)
@@ -394,6 +394,8 @@ export async function createRoomRecord(propertyId: string, input: RoomInput): Pr
     capacity: input.capacity,
     amenities: input.amenities,
     ...(input.unitCategory ? { unitCategory: input.unitCategory } : {}),
+    ...(input.rateTier ? { rateTier: input.rateTier } : {}),
+    ...(input.conditionNotes?.trim() ? { conditionNotes: input.conditionNotes.trim() } : {}),
     ...(input.doorCode?.trim() ? { doorCode: input.doorCode.trim() } : {}),
     ...(input.nightlyPrice !== undefined && input.nightlyPrice > 0
       ? { nightlyPrice: input.nightlyPrice }
@@ -415,6 +417,8 @@ export async function updateRoomRecord(
     capacity: input.capacity,
     amenities: input.amenities,
     unitCategory: input.unitCategory ? input.unitCategory : deleteField(),
+    rateTier: input.rateTier ? input.rateTier : deleteField(),
+    conditionNotes: input.conditionNotes?.trim() ? input.conditionNotes.trim() : deleteField(),
     doorCode: input.doorCode?.trim() ? input.doorCode.trim() : deleteField(),
     nightlyPrice:
       input.nightlyPrice !== undefined && input.nightlyPrice > 0
@@ -567,7 +571,7 @@ export async function createBookingRecord(
   const bookingRef = doc(propertyCollection(propertyId, 'bookings'))
   const checkInToday = slot.checkIn === todayISO()
   const walkIn = input.walkIn === true
-  const totalAmount = calculateBookingTotal(settings.rates, room, input.rateType, {
+  const standardAmount = calculateBookingTotal(settings.rates, room, input.rateType, {
     hours: input.hours,
     checkIn: slot.checkIn,
     checkOut: slot.checkOut,
@@ -575,6 +579,12 @@ export async function createBookingRecord(
     cleaningFee: input.cleaningFee,
     propertySettings: settings,
   })
+  const hasCustomOverride =
+    typeof input.customPriceOverride === 'number' &&
+    !Number.isNaN(input.customPriceOverride) &&
+    input.customPriceOverride >= 0 &&
+    input.customPriceOverride !== standardAmount
+  const totalAmount = hasCustomOverride ? input.customPriceOverride! : standardAmount
   const amountPaid = Math.min(Math.max(0, input.amountPaid ?? 0), totalAmount)
   const payment = normalizePayment(totalAmount, amountPaid)
 
@@ -599,6 +609,10 @@ export async function createBookingRecord(
     ...(input.doorCode ? { doorCode: input.doorCode } : {}),
     status: walkIn ? 'checked_in' : 'confirmed',
     baseAmount: totalAmount,
+    ...(hasCustomOverride ? { standardAmount } : {}),
+    ...(hasCustomOverride && input.customPriceReason?.trim()
+      ? { customPriceReason: input.customPriceReason.trim() }
+      : {}),
     totalAmount,
     amountPaid: payment.amountPaid,
     paymentStatus: payment.paymentStatus,
@@ -671,4 +685,66 @@ export async function deleteBranchExpense(
   expenseId: string,
 ): Promise<void> {
   await deleteDoc(doc(propertyCollection(propertyId, 'expenses'), expenseId))
+}
+
+// ── Waitlist ────────────────────────────────────────────────────────
+
+export function subscribeToWaitlist(
+  propertyId: string,
+  onData: (entries: WaitlistEntry[]) => void,
+  onError: (error: Error) => void,
+): Unsubscribe {
+  return onSnapshot(
+    propertyCollection(propertyId, 'waitlist'),
+    (snapshot) => {
+      const items = snapshot.docs.map((d) => mapDoc<WaitlistEntry>(d))
+      items.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+      onData(items)
+    },
+    (err) => onError(err),
+  )
+}
+
+export async function createWaitlistRecord(
+  propertyId: string,
+  input: NewWaitlistInput,
+): Promise<string> {
+  const ref = doc(propertyCollection(propertyId, 'waitlist'))
+  await setDoc(
+    ref,
+    cleanUndefined({
+      ...input,
+      guestName: input.guestName.trim(),
+      guestPhone: input.guestPhone.trim(),
+      guestEmail: input.guestEmail?.trim() || undefined,
+      guestIdNumber: input.guestIdNumber?.trim() || undefined,
+      notes: input.notes?.trim() || undefined,
+      status: 'waiting' as WaitlistStatus,
+      createdAt: new Date().toISOString(),
+    }),
+  )
+  return ref.id
+}
+
+export async function updateWaitlistStatus(
+  propertyId: string,
+  entryId: string,
+  status: WaitlistStatus,
+  extra?: { notifiedAt?: string; convertedBookingId?: string },
+): Promise<void> {
+  await updateDoc(
+    doc(propertyCollection(propertyId, 'waitlist'), entryId),
+    cleanUndefined({
+      status,
+      ...(extra?.notifiedAt ? { notifiedAt: extra.notifiedAt } : {}),
+      ...(extra?.convertedBookingId ? { convertedBookingId: extra.convertedBookingId } : {}),
+    }),
+  )
+}
+
+export async function deleteWaitlistRecord(
+  propertyId: string,
+  entryId: string,
+): Promise<void> {
+  await deleteDoc(doc(propertyCollection(propertyId, 'waitlist'), entryId))
 }

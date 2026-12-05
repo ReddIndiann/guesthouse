@@ -16,6 +16,7 @@ const filters: { value: RoomStatus | 'all'; label: string }[] = [
   { value: 'occupied', label: 'Busy' },
   { value: 'reserved', label: 'Booked' },
   { value: 'cleaning', label: 'Cleaning' },
+  { value: 'maintenance', label: 'Maintenance' },
 ]
 
 const DEMO_ROOM_NUMBERS = ['101', '102', '103', '201', '202', '203', '301', '302']
@@ -138,15 +139,6 @@ export function RoomsPage() {
               </button>
             ))}
           </div>
-          {can('rooms.create') && (
-            <button
-              type="button"
-              onClick={() => setAddOpen(true)}
-              className="shrink-0 rounded-lg bg-[var(--color-accent)] px-4 py-2 text-sm font-medium text-white sm:ml-2"
-            >
-              + Add room
-            </button>
-          )}
         </div>
       )}
 

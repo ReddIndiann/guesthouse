@@ -23,9 +23,11 @@ import {
   createCommunicationRecord,
   createMessageTemplateRecord,
   createRoomRecord,
+  createWaitlistRecord,
   deleteMessageTemplateRecord,
   ensureDefaultMessageTemplates,
   deleteRoomRecord,
+  deleteWaitlistRecord,
   markRoomReady,
   subscribeToBookings,
   subscribeToCommunications,
@@ -33,16 +35,20 @@ import {
   subscribeToGuests,
   subscribeToPropertySettings,
   subscribeToRooms,
+  subscribeToWaitlist,
   updateBookingPayment,
   updateMessageTemplateRecord,
   updatePropertySettings,
   updateRoomRecord,
   updateRoomStatus as updateRoomStatusDb,
+  updateWaitlistStatus,
 } from '../lib/firestore'
 import { preparePostCheckoutFeedback } from '../lib/checkoutFeedback'
 import { markSuggestionRead, subscribeToSuggestions } from '../lib/suggestions'
+import { hasRoomConflict } from '../utils/bookings'
 import { applyThemeToDocument } from '../utils/theme'
 import { isToday, todayISO } from '../utils/dates'
+import { calculateBookingTotal, roomHasAirConditioning } from '../utils/pricing'
 import {
   DEFAULT_PROPERTY_SETTINGS,
   type Booking,
@@ -53,16 +59,25 @@ import {
   type MessageTemplateInput,
   type NewBookingInput,
   type NewCommunicationInput,
+  type NewWaitlistInput,
   type PropertySettings,
   type Room,
   type RoomInput,
   type RoomStatus,
+  type WaitlistEntry,
 } from '../types'
+
+export interface WaitlistOpeningMatch {
+  entry: WaitlistEntry
+  openRooms: Room[]
+}
 
 interface GuestplaceContextValue {
   rooms: Room[]
   guests: Guest[]
   bookings: Booking[]
+  waitlist: WaitlistEntry[]
+  matchingWaitlistOpenings: WaitlistOpeningMatch[]
   communications: Communication[]
   messageTemplates: MessageTemplate[]
   suggestions: GuestSuggestion[]
@@ -84,6 +99,10 @@ interface GuestplaceContextValue {
   cancelBooking: (bookingId: string) => Promise<void>
   updatePayment: (bookingId: string, amountPaid: number) => Promise<void>
   updateSettings: (settings: PropertySettings) => Promise<void>
+  addToWaitlist: (input: NewWaitlistInput) => Promise<string>
+  markWaitlistNotified: (entryId: string) => Promise<void>
+  markWaitlistBooked: (entryId: string, bookingId: string) => Promise<void>
+  removeWaitlistEntry: (entryId: string) => Promise<void>
   sendCommunication: (input: NewCommunicationInput) => Promise<void>
   addMessageTemplate: (input: MessageTemplateInput) => Promise<void>
   updateMessageTemplate: (id: string, input: MessageTemplateInput) => Promise<void>
@@ -101,6 +120,7 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
   const [rooms, setRooms] = useState<Room[]>([])
   const [guests, setGuests] = useState<Guest[]>([])
   const [bookings, setBookings] = useState<Booking[]>([])
+  const [waitlist, setWaitlist] = useState<WaitlistEntry[]>([])
   const [communications, setCommunications] = useState<Communication[]>([])
   const [messageTemplates, setMessageTemplates] = useState<MessageTemplate[]>([])
   const [suggestions, setSuggestions] = useState<GuestSuggestion[]>([])
@@ -131,6 +151,7 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
       setRooms([])
       setGuests([])
       setBookings([])
+      setWaitlist([])
       setCommunications([])
       setMessageTemplates([])
       setSuggestions([])
@@ -231,8 +252,12 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
           handleSecondaryError('bookings'),
         ),
       )
+      unsubs.push(
+        subscribeToWaitlist(propertyId, setWaitlist, handleSecondaryError('waitlist')),
+      )
     } else {
       setBookings([])
+      setWaitlist([])
       setBookingsLoaded(false)
     }
 
@@ -277,13 +302,21 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
       propertyType: settings.propertyType,
       checkInTime: settings.checkInTime,
       checkOutTime: settings.checkOutTime,
+      ratesConfigured: Boolean(settings.ratesConfigured),
       rates: settings.rates,
       hotelRates: settings.hotelRates,
       airbnbRates: settings.airbnbRates,
-      avail: rooms
-        .filter((r) => r.status === 'available')
-        .map((r) => [r.id, r.number, r.capacity, r.type, r.nightlyPrice, r.amenities]),
-      total: rooms.length,
+      roomsSig: rooms.map((r) => [
+        r.id,
+        r.status,
+        r.number,
+        r.capacity,
+        r.type,
+        r.hasAirConditioning,
+        r.rateTier,
+        r.nightlyPrice,
+        r.amenities,
+      ]),
     })
 
     if (lastPublicSyncSigRef.current === sig) return
@@ -474,9 +507,44 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
         return true
       })
       
-      return createBookingRecord(propertyId, input, room, bookings, settings, existingGuest?.id)
+      const bookingId = await createBookingRecord(
+        propertyId,
+        input,
+        room,
+        bookings,
+        settings,
+        existingGuest?.id,
+      )
+
+      if (
+        typeof input.customPriceOverride === 'number' &&
+        !Number.isNaN(input.customPriceOverride) &&
+        input.customPriceOverride >= 0
+      ) {
+        const standard = calculateBookingTotal(settings.rates, room, input.rateType, {
+          hours: input.hours,
+          checkIn: input.checkIn,
+          checkOut: input.checkOut,
+          nights: input.nights,
+          cleaningFee: input.cleaningFee,
+          propertySettings: settings,
+        })
+        if (input.customPriceOverride !== standard) {
+          const reason = input.customPriceReason?.trim()
+          await logActivity(propertyId, {
+            action: 'price_adjusted',
+            entityType: 'booking',
+            entityId: bookingId,
+            details: `Room ${room.number} (${input.guest.name}): ₵${standard} → ₵${input.customPriceOverride}${reason ? ` · ${reason}` : ''}`,
+            performedBy: user?.uid ?? '',
+            performedByName: profile?.displayName ?? 'Staff',
+          }).catch(console.error)
+        }
+      }
+
+      return bookingId
     },
-    [propertyId, rooms, bookings, settings, guests],
+    [propertyId, rooms, bookings, settings, guests, user, profile],
   )
 
   const cancelBooking = useCallback(
@@ -554,11 +622,92 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
     await clearPropertyData(propertyId)
   }, [propertyId])
 
+  const addToWaitlist = useCallback(
+    async (input: NewWaitlistInput) => {
+      if (!propertyId) throw new Error('Not signed in')
+      const id = await createWaitlistRecord(propertyId, input)
+      await logActivity(propertyId, {
+        action: 'waitlist_added',
+        entityType: 'booking',
+        entityId: id,
+        details: `${input.guestName} (${input.checkIn} → ${input.checkOut})`,
+        performedBy: user?.uid ?? '',
+        performedByName: profile?.displayName ?? 'Staff',
+      }).catch(console.error)
+      return id
+    },
+    [propertyId, user, profile],
+  )
+
+  const markWaitlistNotified = useCallback(
+    async (entryId: string) => {
+      if (!propertyId) return
+      await updateWaitlistStatus(propertyId, entryId, 'notified', {
+        notifiedAt: new Date().toISOString(),
+      })
+    },
+    [propertyId],
+  )
+
+  const markWaitlistBooked = useCallback(
+    async (entryId: string, bookingId: string) => {
+      if (!propertyId) return
+      await updateWaitlistStatus(propertyId, entryId, 'booked', {
+        convertedBookingId: bookingId,
+      })
+    },
+    [propertyId],
+  )
+
+  const removeWaitlistEntry = useCallback(
+    async (entryId: string) => {
+      if (!propertyId) return
+      await deleteWaitlistRecord(propertyId, entryId)
+    },
+    [propertyId],
+  )
+
+  // Live detection: which active waitlisted guests now have an open matching room for their dates?
+  const matchingWaitlistOpenings = useMemo<WaitlistOpeningMatch[]>(() => {
+    const today = todayISO()
+    const matches: WaitlistOpeningMatch[] = []
+    for (const entry of waitlist) {
+      if (entry.status !== 'waiting' && entry.status !== 'notified') continue
+      if (entry.checkOut < today) continue
+
+      const candidates = rooms.filter((r) => {
+        if (r.status === 'maintenance') return false
+        if (entry.preferredRoomId && r.id !== entry.preferredRoomId) return false
+        if (
+          entry.preferAirConditioning !== undefined &&
+          roomHasAirConditioning(r) !== entry.preferAirConditioning
+        ) {
+          return false
+        }
+        return !hasRoomConflict(
+          bookings,
+          r.id,
+          entry.checkIn,
+          entry.checkOut,
+          entry.checkInTime,
+          entry.checkOutTime,
+        )
+      })
+
+      if (candidates.length > 0) {
+        matches.push({ entry, openRooms: candidates })
+      }
+    }
+    return matches
+  }, [waitlist, rooms, bookings])
+
   const value = useMemo(
     () => ({
       rooms,
       guests,
       bookings,
+      waitlist,
+      matchingWaitlistOpenings,
       communications,
       messageTemplates,
       suggestions,
@@ -580,6 +729,10 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
       cancelBooking,
       updatePayment,
       updateSettings,
+      addToWaitlist,
+      markWaitlistNotified,
+      markWaitlistBooked,
+      removeWaitlistEntry,
       sendCommunication,
       addMessageTemplate,
       updateMessageTemplate,
@@ -593,6 +746,8 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
       rooms,
       guests,
       bookings,
+      waitlist,
+      matchingWaitlistOpenings,
       communications,
       messageTemplates,
       suggestions,
@@ -614,6 +769,10 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
       cancelBooking,
       updatePayment,
       updateSettings,
+      addToWaitlist,
+      markWaitlistNotified,
+      markWaitlistBooked,
+      removeWaitlistEntry,
       sendCommunication,
       addMessageTemplate,
       updateMessageTemplate,

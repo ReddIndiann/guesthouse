@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { BookingCalendar } from '../components/bookings/BookingCalendar'
 import { BookingReceiptDialog } from '../components/bookings/BookingReceiptDialog'
 import { EditBookingDialog } from '../components/bookings/EditBookingDialog'
+import { NewBookingDialog } from '../components/bookings/NewBookingDialog'
 import { CheckoutSettlementModal } from '../components/bookings/CheckoutSettlementModal'
 import type { SettlementInput } from '../lib/firestore'
 import { Panel } from '../components/ui/Panel'
@@ -14,22 +15,73 @@ import { todayISO } from '../utils/dates'
 import { formatBookingSchedule } from '../utils/datetime'
 import { formatMoney } from '../utils/currency'
 import { formatBookingRateLabel } from '../utils/pricing'
-import type { Booking, BookingStatus } from '../types'
+import type { Booking, BookingStatus, WaitlistEntry } from '../types'
 
-type BookingsView = 'list' | 'calendar'
+type BookingsView = 'list' | 'calendar' | 'waitlist'
 type StatusFilter = BookingStatus | 'all'
+
+function openWhatsAppWaitlistAlert(entry: WaitlistEntry, propertyName: string) {
+  let phone = (entry.guestPhone || '').replace(/[^0-9]/g, '')
+  if (phone.startsWith('0')) {
+    phone = '233' + phone.slice(1)
+  }
+  const dateText =
+    entry.checkIn === entry.checkOut ? entry.checkIn : `${entry.checkIn} to ${entry.checkOut}`
+  const msg = `Hello ${entry.guestName}! Good news from ${propertyName || 'our front desk'} — a room just opened up for ${dateText}. Would you still like us to reserve it for you?`
+  const url = phone
+    ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`
+    : `https://wa.me/?text=${encodeURIComponent(msg)}`
+  window.open(url, '_blank')
+}
 
 export function BookingsPage() {
   const { can } = useRbac()
-  const { bookings, getGuest, getRoom, checkIn, checkOut, cancelBooking, updatePayment } =
-    useGuestplace()
+  const {
+    bookings,
+    waitlist,
+    matchingWaitlistOpenings,
+    settings,
+    getGuest,
+    getRoom,
+    checkIn,
+    checkOut,
+    cancelBooking,
+    updatePayment,
+    markWaitlistNotified,
+    removeWaitlistEntry,
+  } = useGuestplace()
   const [view, setView] = useState<BookingsView>('list')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+  const [searchQuery, setSearchQuery] = useState('')
   const [weekStart, setWeekStart] = useState(todayISO())
   const [paymentEdits, setPaymentEdits] = useState<Record<string, string>>({})
   const [receiptBooking, setReceiptBooking] = useState<Booking | null>(null)
-  const [editBooking, setEditBooking] = useState<Booking | null>(null)
+  const [editBookingId, setEditBookingId] = useState<string | null>(null)
   const [checkoutBooking, setCheckoutBooking] = useState<Booking | null>(null)
+  const [convertingWaitlist, setConvertingWaitlist] = useState<WaitlistEntry | null>(null)
+
+  const activeWaitlist = useMemo(
+    () => waitlist.filter((w) => w.status === 'waiting' || w.status === 'notified'),
+    [waitlist],
+  )
+
+  const openingsByEntryId = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const match of matchingWaitlistOpenings) {
+      map.set(match.entry.id, match.openRooms.length)
+    }
+    return map
+  }, [matchingWaitlistOpenings])
+
+  const handleAlertWaitlistGuest = async (entry: WaitlistEntry) => {
+    openWhatsAppWaitlistAlert(entry, settings.name)
+    await markWaitlistNotified(entry.id).catch(console.error)
+  }
+
+  const editBooking = useMemo(
+    () => (editBookingId ? bookings.find((b) => b.id === editBookingId) ?? null : null),
+    [bookings, editBookingId],
+  )
 
   const handleConfirmCheckout = async (settlement?: SettlementInput) => {
     if (checkoutBooking) {
@@ -38,13 +90,23 @@ export function BookingsPage() {
     }
   }
 
-  const sorted = useMemo(
-    () =>
-      [...bookings]
-        .filter((b) => statusFilter === 'all' || b.status === statusFilter)
-        .sort((a, b) => new Date(b.checkIn).getTime() - new Date(a.checkIn).getTime()),
-    [bookings, statusFilter],
-  )
+  const sorted = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return [...bookings]
+      .filter((b) => statusFilter === 'all' || b.status === statusFilter)
+      .filter((b) => {
+        if (!q) return true
+        const guest = getGuest(b.guestId)
+        const room = getRoom(b.roomId)
+        return (
+          (guest?.name?.toLowerCase().includes(q) ?? false) ||
+          (guest?.phone?.toLowerCase().includes(q) ?? false) ||
+          (guest?.email?.toLowerCase().includes(q) ?? false) ||
+          (room?.number?.toLowerCase().includes(q) ?? false)
+        )
+      })
+      .sort((a, b) => new Date(b.checkIn).getTime() - new Date(a.checkIn).getTime())
+  }, [bookings, statusFilter, searchQuery, getGuest, getRoom])
 
   const handlePaymentSave = async (bookingId: string, totalAmount: number) => {
     const raw = paymentEdits[bookingId]
@@ -69,51 +131,249 @@ export function BookingsPage() {
 
   return (
     <div>
-      <PageHeader title="Reservations" subtitle="Reservations and stays" />
+      <PageHeader title="Reservations" subtitle="Reservations, stays, and waitlist" />
+
+      {matchingWaitlistOpenings.length > 0 && (
+        <Panel className="mb-6 border-emerald-200 bg-emerald-50/80">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-emerald-950">
+              Room opening available for {matchingWaitlistOpenings.length} waitlisted{' '}
+              {matchingWaitlistOpenings.length === 1 ? 'guest' : 'guests'}
+            </h2>
+            {view !== 'waitlist' && (
+              <button
+                type="button"
+                onClick={() => setView('waitlist')}
+                className="text-xs font-semibold text-emerald-800 hover:underline"
+              >
+                Open Waitlist →
+              </button>
+            )}
+          </div>
+          <ul className="space-y-2">
+            {matchingWaitlistOpenings.map(({ entry, openRooms }) => (
+              <li
+                key={entry.id}
+                className="flex flex-col gap-2 rounded-xl border border-emerald-200/80 bg-white px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0 text-xs sm:text-sm">
+                  <p className="font-semibold text-[var(--color-ink)]">
+                    {entry.guestName}
+                    {entry.status === 'notified' && (
+                      <span className="ml-2 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-blue-700 border border-blue-200">
+                        Notified
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-xs text-[var(--color-muted)]">
+                    {entry.checkIn} → {entry.checkOut} · {openRooms.length}{' '}
+                    {openRooms.length === 1 ? 'room' : 'rooms'} now free
+                    {entry.guestPhone ? ` · ${entry.guestPhone}` : ''}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleAlertWaitlistGuest(entry)}
+                    className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 transition"
+                  >
+                    Alert via WhatsApp
+                  </button>
+                  {can('bookings.create') && (
+                    <button
+                      type="button"
+                      onClick={() => setConvertingWaitlist(entry)}
+                      className="rounded-lg border border-[var(--color-line)] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--color-ink)] hover:bg-[var(--color-cream)] transition"
+                    >
+                      Book now
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
 
       <div className="mb-6 flex flex-wrap gap-2">
-        {(['list', 'calendar'] as const).map((v) => (
+        {(['list', 'calendar', 'waitlist'] as const).map((v) => (
           <button
             key={v}
             type="button"
             onClick={() => setView(v)}
-            className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors ${
               view === v
                 ? 'bg-[var(--color-accent)] text-white'
                 : 'bg-white text-[var(--color-muted)]'
             }`}
           >
-            {v === 'list' ? 'List' : 'Calendar'}
+            <span>{v === 'list' ? 'List' : v === 'calendar' ? 'Calendar' : 'Waitlist'}</span>
+            {v === 'waitlist' && activeWaitlist.length > 0 && (
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  view === 'waitlist'
+                    ? 'bg-white/20 text-white'
+                    : matchingWaitlistOpenings.length > 0
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-[var(--color-cream)] text-[var(--color-ink)]'
+                }`}
+              >
+                {activeWaitlist.length}
+              </span>
+            )}
           </button>
         ))}
       </div>
 
       {view === 'calendar' ? (
         <BookingCalendar weekStart={weekStart} onWeekChange={setWeekStart} />
+      ) : view === 'waitlist' ? (
+        activeWaitlist.length === 0 ? (
+          <Panel className="py-12 text-center">
+            <p className="text-lg font-medium text-[var(--color-ink)]">No guests on the waitlist</p>
+            <p className="mx-auto mt-2 max-w-md text-sm text-[var(--color-muted)]">
+              When dates are fully booked in <strong>+ Book ahead</strong>, you can save the guest’s
+              details to the waitlist and alert them automatically if a room opens up or someone
+              cancels.
+            </p>
+          </Panel>
+        ) : (
+          <div className="space-y-3 sm:space-y-4">
+            {activeWaitlist.map((entry) => {
+              const openCount = openingsByEntryId.get(entry.id) ?? 0
+              return (
+                <Panel key={entry.id} className="!p-4 sm:!p-5">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-semibold text-[var(--color-ink)]">{entry.guestName}</p>
+                        {openCount > 0 ? (
+                          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                            ● {openCount} {openCount === 1 ? 'room' : 'rooms'} now available
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-[var(--color-cream)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-muted)]">
+                            Still full
+                          </span>
+                        )}
+                        {entry.status === 'notified' && (
+                          <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700">
+                            Alerted
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="text-sm text-[var(--color-muted)]">
+                        {entry.checkIn} → {entry.checkOut} ·{' '}
+                        {formatBookingRateLabel(entry.rateType, entry.hours)}
+                        {entry.preferredRoomNumber ? ` · Prefers Room ${entry.preferredRoomNumber}` : ''}
+                        {entry.preferAirConditioning === true
+                          ? ' · AC preferred'
+                          : entry.preferAirConditioning === false
+                            ? ' · Non-AC preferred'
+                            : ''}
+                      </p>
+
+                      <p className="text-xs text-[var(--color-muted)]">
+                        {entry.guestPhone && <span>Phone: {entry.guestPhone}</span>}
+                        {entry.guestPhone && entry.guestEmail && <span> · </span>}
+                        {entry.guestEmail && <span>Email: {entry.guestEmail}</span>}
+                      </p>
+
+                      {entry.notes && (
+                        <p className="text-xs text-[var(--color-muted)] italic">“{entry.notes}”</p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleAlertWaitlistGuest(entry)}
+                        className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 transition"
+                      >
+                        Alert via WhatsApp
+                      </button>
+                      {openCount > 0 && can('bookings.create') && (
+                        <button
+                          type="button"
+                          onClick={() => setConvertingWaitlist(entry)}
+                          className="rounded-lg bg-[var(--color-accent)] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-95 transition"
+                        >
+                          Book now
+                        </button>
+                      )}
+                      {(can('bookings.cancel') || can('bookings.create')) && (
+                        <button
+                          type="button"
+                          onClick={() => removeWaitlistEntry(entry.id)}
+                          className="rounded-lg border border-[var(--color-line)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--color-muted)] hover:text-rose-700 hover:border-rose-200 transition"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </Panel>
+              )
+            })}
+          </div>
+        )
       ) : (
         <>
-          <div className="scrollbar-none -mx-4 mb-6 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0">
-            {statusFilters.map((f) => (
-              <button
-                key={f.value}
-                type="button"
-                onClick={() => setStatusFilter(f.value)}
-                className={`shrink-0 rounded-full px-3.5 py-2 text-sm transition-colors ${
-                  statusFilter === f.value
-                    ? 'bg-[var(--color-accent)] text-white'
-                    : 'bg-white text-[var(--color-muted)]'
-                }`}
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative flex-1 sm:max-w-sm">
+              <svg
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-muted)]"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth="2"
               >
-                {f.label}
-              </button>
-            ))}
+                <circle cx="11" cy="11" r="8" />
+                <path strokeLinecap="round" d="M21 21l-4.35-4.35" />
+              </svg>
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search guest name, phone, or room…"
+                aria-label="Search reservations"
+                className="w-full rounded-xl border border-[var(--color-line)] bg-white py-2 pl-9 pr-3 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)] focus:outline-none"
+              />
+            </div>
+
+            <div className="scrollbar-none -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0">
+              {statusFilters.map((f) => (
+                <button
+                  key={f.value}
+                  type="button"
+                  onClick={() => setStatusFilter(f.value)}
+                  className={`shrink-0 rounded-full px-3.5 py-2 text-sm transition-colors ${
+                    statusFilter === f.value
+                      ? 'bg-[var(--color-accent)] text-white'
+                      : 'bg-white text-[var(--color-muted)]'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {sorted.length === 0 ? (
             <Panel className="py-12 text-center">
-              <p className="text-lg font-medium text-[var(--color-ink)]">No bookings yet</p>
+              <p className="text-lg font-medium text-[var(--color-ink)]">
+                {searchQuery.trim() ? 'No matching reservations' : 'No bookings yet'}
+              </p>
               <p className="mx-auto mt-2 max-w-sm text-sm text-[var(--color-muted)]">
-                Use <strong>+ Book</strong> in the header to create your first reservation.
+                {searchQuery.trim() ? (
+                  <>Try a different guest name, phone number, or room number.</>
+                ) : (
+                  <>
+                    Use <strong>+ Walk-in</strong> or <strong>+ Book ahead</strong> in the menu to
+                    create your first reservation.
+                  </>
+                )}
               </p>
             </Panel>
           ) : (
@@ -213,7 +473,7 @@ export function BookingsPage() {
                             (booking.status === 'confirmed' || booking.status === 'checked_in') && (
                               <button
                                 type="button"
-                                onClick={() => setEditBooking(booking)}
+                                onClick={() => setEditBookingId(booking.id)}
                                 className="w-full rounded-lg border border-[var(--color-line)] px-4 py-2.5 text-sm font-medium text-[var(--color-ink)] active:scale-[0.98] sm:w-auto sm:py-1.5"
                               >
                                 Amend
@@ -265,7 +525,7 @@ export function BookingsPage() {
       <EditBookingDialog
         booking={editBooking}
         open={!!editBooking}
-        onClose={() => setEditBooking(null)}
+        onClose={() => setEditBookingId(null)}
       />
       <CheckoutSettlementModal
         open={!!checkoutBooking}
@@ -274,6 +534,11 @@ export function BookingsPage() {
         room={checkoutBooking ? getRoom(checkoutBooking.roomId) || null : null}
         guestName={checkoutBooking ? getGuest(checkoutBooking.guestId)?.name : undefined}
         onConfirmCheckout={handleConfirmCheckout}
+      />
+      <NewBookingDialog
+        open={!!convertingWaitlist}
+        onClose={() => setConvertingWaitlist(null)}
+        initialWaitlistEntry={convertingWaitlist}
       />
     </div>
   )

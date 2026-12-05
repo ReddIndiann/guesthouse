@@ -139,6 +139,7 @@ export const DEFAULT_ROLE_TEMPLATES: Omit<CustomRole, 'createdAt'>[] = [
       'guests.view',
       'housekeeping.view',
       'housekeeping.manage',
+      'shifts.manage',
     ],
   },
   {

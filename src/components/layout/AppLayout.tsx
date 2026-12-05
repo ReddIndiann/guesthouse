@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from 'react'
+import { useMemo, useState, useEffect, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { NewBookingDialog } from '../bookings/NewBookingDialog'
 import { WalkInDialog } from '../bookings/WalkInDialog'
@@ -10,50 +10,219 @@ import { useGuestplace } from '../../context/GuestplaceContext'
 import { useOperations } from '../../context/OperationsContext'
 import { useTenant } from '../../context/TenantContext'
 import { ShiftHandoverModal } from '../operations/ShiftHandoverModal'
-import type { Permission } from '../../types/auth'
+import { LogExpenseModal } from '../operations/LogExpenseModal'
+import { isToday } from '../../utils/dates'
 
-const allNavItems: { to: string; label: string; permission: Permission }[] = [
-  { to: '/', label: 'Home', permission: 'dashboard.view' },
-  { to: '/rooms', label: 'Rooms', permission: 'rooms.view' },
-  { to: '/bookings', label: 'Reservations', permission: 'bookings.view' },
-  { to: '/guests', label: 'Guests', permission: 'guests.view' },
-  { to: '/messages', label: 'Mail & Messages', permission: 'guests.view' },
-  { to: '/housekeeping', label: 'Housekeeping', permission: 'housekeeping.view' },
-  { to: '/reports', label: 'Reports', permission: 'reports.view' },
-  { to: '/settings', label: 'Settings', permission: 'dashboard.view' },
-  { to: '/access', label: 'Access', permission: 'roles.view' },
-]
+interface NavItemConfig {
+  to: string
+  label: string
+  icon: ReactNode
+  visible: boolean
+  badge?: number
+  badgeTone?: 'amber' | 'accent'
+}
+
+interface NavGroupConfig {
+  title: string
+  items: NavItemConfig[]
+}
+
+const navIconProps = {
+  className: 'w-4 h-4 shrink-0',
+  fill: 'none',
+  viewBox: '0 0 24 24',
+  stroke: 'currentColor',
+  strokeWidth: 1.8,
+} as const
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-  `flex items-center rounded-lg px-3 py-2.5 text-sm transition-colors ${
+  `flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm transition-colors ${
     isActive
       ? 'bg-[var(--color-accent-soft)] font-medium text-[var(--color-accent)]'
-      : 'text-[var(--color-muted)] hover:bg-white/60 hover:text-[var(--color-ink)]'
+      : 'text-[var(--color-muted)] hover:bg-[var(--color-cream)]/80 hover:text-[var(--color-ink)]'
   }`
 
 export function AppLayout() {
   const [bookingOpen, setBookingOpen] = useState(false)
   const [walkInOpen, setWalkInOpen] = useState(false)
   const [shiftModalOpen, setShiftModalOpen] = useState(false)
+  const [expenseModalOpen, setExpenseModalOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const { profile, signOut } = useAuth()
   const { can, getRoleName, getGroupName, effectiveRoleId } = useRbac()
-  const { loading, error, settings, checkoutFeedback, clearCheckoutFeedback } = useGuestplace()
-  const { activeShift } = useOperations()
-  const { currentPropertyId } = useTenant()
+  const {
+    loading,
+    error,
+    settings,
+    rooms,
+    bookings,
+    suggestions,
+    checkoutFeedback,
+    clearCheckoutFeedback,
+  } = useGuestplace()
+  const { activeShift, housekeepingTasks } = useOperations()
+  const { currentPropertyId, isOrgAdmin, isSuperAdmin } = useTenant()
   const { pathname } = useLocation()
 
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [pathname])
 
-  const navItems = useMemo(() => {
-    const items = allNavItems.filter((item) => can(item.permission))
-    if (!items.some((i) => i.to === '/access') && can('users.view')) {
-      items.push({ to: '/access', label: 'Access', permission: 'users.view' })
-    }
-    return items
-  }, [can])
+  const isAirbnb = settings.propertyType === 'airbnb'
+  const canManageShifts = isSuperAdmin || isOrgAdmin || can('shifts.manage')
+  const canLogExpenses =
+    isSuperAdmin || isOrgAdmin || can('bookings.create') || can('shifts.manage') || can('rooms.updateStatus')
+  const canManageSettings = isSuperAdmin || isOrgAdmin || can('rooms.update')
+  const canManageTeam =
+    isSuperAdmin || isOrgAdmin || can('roles.view') || can('users.view') || can('groups.view')
+
+  const pendingArrivalsCount = useMemo(
+    () => bookings.filter((b) => isToday(b.checkIn) && b.status === 'confirmed').length,
+    [bookings],
+  )
+
+  const cleaningPendingCount = useMemo(() => {
+    const cleaningRooms = rooms.filter((r) => r.status === 'cleaning').length
+    const openTasks = housekeepingTasks.filter((t) => t.status !== 'completed').length
+    return Math.max(cleaningRooms, openTasks)
+  }, [rooms, housekeepingTasks])
+
+  const unreadSuggestionsCount = useMemo(
+    () => suggestions.filter((s) => !s.read).length,
+    [suggestions],
+  )
+
+  const navGroups: NavGroupConfig[] = useMemo(() => {
+    const groups: NavGroupConfig[] = [
+      {
+        title: 'Front Desk',
+        items: [
+          {
+            to: '/',
+            label: 'Today',
+            visible: can('dashboard.view'),
+            icon: (
+              <svg {...navIconProps}>
+                <rect x="3" y="4" width="18" height="18" rx="2" />
+                <path strokeLinecap="round" d="M16 2v4M8 2v4M3 10h18" />
+              </svg>
+            ),
+          },
+          {
+            to: '/rooms',
+            label: isAirbnb ? 'Units' : 'Rooms',
+            visible: can('rooms.view'),
+            icon: (
+              <svg {...navIconProps}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3 10.5V19m0-4h18m0 4v-6a2 2 0 00-2-2H7a4 4 0 00-4 4m4-4V8a2 2 0 012-2h3a2 2 0 012 2v3" />
+              </svg>
+            ),
+          },
+          {
+            to: '/bookings',
+            label: 'Reservations',
+            visible: can('bookings.view'),
+            badge: pendingArrivalsCount,
+            badgeTone: 'accent',
+            icon: (
+              <svg {...navIconProps}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+              </svg>
+            ),
+          },
+          {
+            to: '/guests',
+            label: 'Guests',
+            visible: can('guests.view'),
+            icon: (
+              <svg {...navIconProps}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" />
+                <circle cx="9" cy="7" r="4" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75" />
+              </svg>
+            ),
+          },
+        ],
+      },
+      {
+        title: 'Operations',
+        items: [
+          {
+            to: '/housekeeping',
+            label: 'Housekeeping',
+            visible: can('housekeeping.view'),
+            badge: cleaningPendingCount,
+            badgeTone: 'amber',
+            icon: (
+              <svg {...navIconProps}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v3m0 12v3M5.64 5.64l2.12 2.12m8.48 8.48l2.12 2.12M3 12h3m12 0h3M5.64 18.36l2.12-2.12m8.48-8.48l2.12-2.12" />
+              </svg>
+            ),
+          },
+          {
+            to: '/messages',
+            label: 'Messages & Feedback',
+            visible: can('guests.view'),
+            badge: unreadSuggestionsCount,
+            badgeTone: 'accent',
+            icon: (
+              <svg {...navIconProps}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" />
+              </svg>
+            ),
+          },
+          {
+            to: '/reports',
+            label: 'Cash & Reports',
+            visible: can('reports.view'),
+            icon: (
+              <svg {...navIconProps}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+              </svg>
+            ),
+          },
+        ],
+      },
+      {
+        title: 'Management',
+        items: [
+          {
+            to: '/access',
+            label: 'Staff & Roles',
+            visible: canManageTeam,
+            icon: (
+              <svg {...navIconProps}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+              </svg>
+            ),
+          },
+          {
+            to: '/settings',
+            label: 'Branch Settings',
+            visible: canManageSettings,
+            icon: (
+              <svg {...navIconProps}>
+                <circle cx="12" cy="12" r="3" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z" />
+              </svg>
+            ),
+          },
+        ],
+      },
+    ]
+
+    return groups
+      .map((g) => ({ ...g, items: g.items.filter((i) => i.visible) }))
+      .filter((g) => g.items.length > 0)
+  }, [
+    can,
+    isAirbnb,
+    pendingArrivalsCount,
+    cleaningPendingCount,
+    unreadSuggestionsCount,
+    canManageTeam,
+    canManageSettings,
+  ])
 
   const accessLabel =
     profile?.assignmentType === 'group'
@@ -100,48 +269,53 @@ export function AppLayout() {
           )}
         </div>
 
-        <nav className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-4" aria-label="Main navigation">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === '/'}
-              className={navLinkClass}
-              onClick={closeSidebar}
-            >
-              {item.label}
-            </NavLink>
+        <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-4" aria-label="Main navigation">
+          {navGroups.map((group) => (
+            <div key={group.title} className="space-y-1">
+              <p className="px-3 text-[10px] font-semibold uppercase tracking-wider text-[var(--color-muted)]/80">
+                {group.title}
+              </p>
+              {group.items.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.to === '/'}
+                  className={navLinkClass}
+                  onClick={closeSidebar}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    {item.icon}
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.badge !== undefined && item.badge > 0 && (
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        item.badgeTone === 'amber'
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-[var(--color-accent)]/15 text-[var(--color-accent)]'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
 
         <div className="space-y-2 border-t border-[var(--color-line)] p-4">
-          {/* Shift & Drawer Button */}
-          <button
-            type="button"
-            onClick={() => {
-              setShiftModalOpen(true)
-              closeSidebar()
-            }}
-            className="flex items-center justify-between w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-xs font-semibold text-[var(--color-ink)] hover:bg-[var(--color-cream)] transition shadow-sm"
-          >
-            <span className="flex items-center gap-2">
-              <span className={`h-2 w-2 rounded-full ${activeShift ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'}`} />
-              <span>{activeShift ? 'Active Shift Drawer' : 'Front Desk Shift'}</span>
-            </span>
-            <span className="text-[10px] text-[var(--color-muted)] font-normal">Reconcile</span>
-          </button>
-
           {can('bookings.create') && (
-            <>
+            <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
                 onClick={() => {
                   setWalkInOpen(true)
                   closeSidebar()
                 }}
-                className="w-full rounded-lg bg-[var(--color-accent)] px-4 py-2 text-sm font-medium text-white active:scale-[0.98]"
+                className="rounded-lg bg-[var(--color-accent)] px-3 py-2 text-xs font-semibold text-white hover:opacity-95 active:scale-[0.98] transition"
               >
-                Walk-in
+                + Walk-in
               </button>
               <button
                 type="button"
@@ -149,11 +323,46 @@ export function AppLayout() {
                   setBookingOpen(true)
                   closeSidebar()
                 }}
-                className="w-full rounded-lg border border-[var(--color-line)] bg-white px-4 py-2 text-sm font-medium text-[var(--color-ink)] active:scale-[0.98]"
+                className="rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-xs font-semibold text-[var(--color-ink)] hover:bg-[var(--color-cream)] active:scale-[0.98] transition"
               >
                 + Book ahead
               </button>
-            </>
+            </div>
+          )}
+
+          {(canManageShifts || canLogExpenses) && (
+            <div className="space-y-1.5">
+              {canManageShifts && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShiftModalOpen(true)
+                    closeSidebar()
+                  }}
+                  className="flex items-center justify-between w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-xs font-semibold text-[var(--color-ink)] hover:bg-[var(--color-cream)] transition shadow-xs"
+                >
+                  <span className="flex items-center gap-2">
+                    <span className={`h-2 w-2 rounded-full ${activeShift ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'}`} />
+                    <span>{activeShift ? 'Active Shift' : 'Start Shift'}</span>
+                  </span>
+                  <span className="text-[10px] text-[var(--color-muted)] font-normal">Cash Drawer</span>
+                </button>
+              )}
+
+              {canLogExpenses && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpenseModalOpen(true)
+                    closeSidebar()
+                  }}
+                  className="flex items-center justify-between w-full rounded-lg border border-[var(--color-line)] bg-[var(--color-cream)]/60 px-3 py-1.5 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-cream)] transition"
+                >
+                  <span>Log Petty Cash / Expense</span>
+                  <span className="text-[11px] text-[var(--color-muted)]">+</span>
+                </button>
+              )}
+            </div>
           )}
 
           {currentPropertyId && (
@@ -222,7 +431,7 @@ export function AppLayout() {
           {loading ? (
             <div className="flex flex-col items-center justify-center gap-3 py-24">
               <div className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--color-line)] border-t-[var(--color-accent)]" />
-              <p className="text-sm text-[var(--color-muted)]">Loading your guest house…</p>
+              <p className="text-sm text-[var(--color-muted)]">Loading your workspace…</p>
             </div>
           ) : error ? (
             <div className="rounded-2xl bg-rose-50 p-6 text-sm text-rose-700">{error}</div>
@@ -249,10 +458,19 @@ export function AppLayout() {
         />
       )}
 
-      <ShiftHandoverModal
-        open={shiftModalOpen}
-        onClose={() => setShiftModalOpen(false)}
-      />
+      {canManageShifts && (
+        <ShiftHandoverModal
+          open={shiftModalOpen}
+          onClose={() => setShiftModalOpen(false)}
+        />
+      )}
+
+      {canLogExpenses && (
+        <LogExpenseModal
+          open={expenseModalOpen}
+          onClose={() => setExpenseModalOpen(false)}
+        />
+      )}
     </div>
   )
 }

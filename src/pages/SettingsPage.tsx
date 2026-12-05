@@ -1,16 +1,24 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useLocation } from 'react-router-dom'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Panel } from '../components/ui/Panel'
 import { useRbac } from '../context/RbacContext'
 import { useGuestplace } from '../context/GuestplaceContext'
-import type { PropertyCategory, PropertyRates, PropertySettings, RoomRateBand } from '../types'
+import type {
+  HourlyRateTier,
+  PropertyCategory,
+  PropertyRates,
+  PropertySettings,
+  RoomRateBand,
+} from '../types'
 import { DEFAULT_AIRBNB_RATES, DEFAULT_HOTEL_RATES } from '../types'
 import { SuggestionQRPanel } from '../components/settings/SuggestionQRPanel'
 import { ThemeSelector } from '../components/settings/ThemeSelector'
 import { useAuth } from '../context/AuthContext'
 import { useTenant } from '../context/TenantContext'
 import { formatMoney } from '../utils/currency'
+import { getExtraHourRate, getHourlyTiers, syncBandWithTiers } from '../utils/pricing'
 import { applyThemeToDocument } from '../utils/theme'
 import { PropertyTypeIcon } from '../components/ui/PropertyTypeIcon'
 
@@ -21,49 +29,266 @@ const CATEGORY_OPTIONS: { id: PropertyCategory; label: string; desc: string }[] 
   { id: 'resort', label: 'Resort / Retreat', desc: 'Leisure villas & full day rates' },
 ]
 
-type RateField = keyof RoomRateBand
-const rateFields: { field: RateField; label: string }[] = [
-  { field: 'oneHour', label: '1 hour' },
-  { field: 'twoHours', label: '2 hours' },
-  { field: 'threeHours', label: '3 hours' },
-  { field: 'fullDay', label: 'Full day' },
+const QUICK_HOUR_PRESETS: { hours: number; label?: string }[] = [
+  { hours: 4 },
+  { hours: 6, label: 'Half day' },
+  { hours: 8 },
+  { hours: 12 },
 ]
 
 function RateBandFields({
-  title,
+  defaultTitle,
+  defaultDescription,
+  slotHint,
   band,
   onChange,
   disabled,
 }: {
-  title: string
+  defaultTitle: string
+  defaultDescription: string
+  slotHint: string
   band: RoomRateBand
   onChange: (band: RoomRateBand) => void
   disabled: boolean
 }) {
+  const tiers = getHourlyTiers(band)
+  const extraRate = getExtraHourRate(band)
+  const isEnabled = band.enabled !== false
+
+  const commitTiers = (nextTiers: HourlyRateTier[], nextExtra = band.extraHourRate) => {
+    onChange(syncBandWithTiers(band, nextTiers, nextExtra))
+  }
+
+  const updateTier = (index: number, patch: Partial<HourlyRateTier>) => {
+    const next = tiers.map((t, i) => (i === index ? { ...t, ...patch } : t))
+    commitTiers(next)
+  }
+
+  const removeTier = (index: number) => {
+    const next = tiers.filter((_, i) => i !== index)
+    if (next.length === 0) return
+    commitTiers(next)
+  }
+
+  const addTier = (hours?: number, label?: string) => {
+    const used = new Set(tiers.map((t) => t.hours))
+    let nextHours = hours
+    if (!nextHours) {
+      const highest = tiers.length > 0 ? tiers[tiers.length - 1].hours : 0
+      nextHours = Math.min(23, highest + 1)
+      while (used.has(nextHours) && nextHours < 23) nextHours += 1
+    }
+    if (used.has(nextHours)) return
+    const suggestedPrice = Math.max(
+      0,
+      Math.min(
+        band.fullDay || 99999,
+        (tiers[tiers.length - 1]?.price ?? 0) +
+          Math.max(1, nextHours - (tiers[tiers.length - 1]?.hours ?? 0)) * extraRate,
+      ),
+    )
+    commitTiers([...tiers, { hours: nextHours, price: suggestedPrice, ...(label ? { label } : {}) }])
+  }
+
+  const availablePresets = QUICK_HOUR_PRESETS.filter(
+    (p) => !tiers.some((t) => t.hours === p.hours),
+  )
+
   return (
-    <div className="rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)] p-4">
-      <p className="mb-3 text-sm font-semibold text-[var(--color-ink)]">{title}</p>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {rateFields.map(({ field: key, label }) => (
-          <label key={key} className="flex flex-col gap-1.5 text-sm">
-            <span className="text-[var(--color-muted)]">{label}</span>
-            <div className="flex items-center gap-1">
-              <span className="text-[var(--color-muted)]">₵</span>
+    <div
+      className={`rounded-xl border border-[var(--color-line)] p-4 space-y-4 transition ${
+        isEnabled ? 'bg-[var(--color-cream)]' : 'bg-[var(--color-cream)]/40 opacity-75'
+      }`}
+    >
+      {/* Editable Heading + Offered Toggle */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex-1 space-y-1.5">
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">
+              {slotHint}
+            </span>
+            {!isEnabled && (
+              <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-semibold text-stone-700">
+                Not offered here
+              </span>
+            )}
+          </div>
+          <input
+            type="text"
+            value={band.name ?? defaultTitle}
+            disabled={disabled || !isEnabled}
+            aria-label={`${slotHint} category name`}
+            placeholder={defaultTitle}
+            onChange={(e) => onChange({ ...band, name: e.target.value })}
+            className="w-full sm:max-w-sm rounded-lg border border-[var(--color-line)] bg-white px-3 py-1.5 text-sm font-semibold text-[var(--color-ink)] disabled:opacity-60"
+          />
+          {isEnabled && (
+            <input
+              type="text"
+              value={band.description ?? ''}
+              disabled={disabled}
+              placeholder={defaultDescription}
+              aria-label={`${slotHint} description`}
+              onChange={(e) => onChange({ ...band, description: e.target.value })}
+              className="w-full rounded-lg border border-[var(--color-line)] bg-white/80 px-3 py-1.5 text-xs text-[var(--color-ink)] placeholder:text-[var(--color-muted)]/70 disabled:opacity-60"
+            />
+          )}
+        </div>
+
+        <label className="inline-flex items-center gap-2 text-xs font-medium text-[var(--color-ink)] shrink-0 cursor-pointer select-none pt-1">
+          <input
+            type="checkbox"
+            checked={isEnabled}
+            disabled={disabled}
+            onChange={(e) => onChange({ ...band, enabled: e.target.checked })}
+            className="h-4 w-4 rounded accent-[var(--color-accent)]"
+          />
+          <span>Offered at this branch</span>
+        </label>
+      </div>
+
+      {isEnabled && (
+        <>
+          <div className="flex flex-wrap gap-3 border-t border-[var(--color-line)] pt-3">
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="font-medium text-[var(--color-muted)]">Full day / Overnight</span>
+              <div className="flex items-center gap-1">
+                <span className="text-[var(--color-muted)]">₵</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={band.fullDay ?? 0}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    onChange({ ...band, fullDay: Math.max(0, Number(e.target.value)) })
+                  }
+                  className="w-28 rounded-lg border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-sm font-medium disabled:opacity-60"
+                />
+              </div>
+            </label>
+
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="font-medium text-[var(--color-muted)]">Extra hour rate</span>
+              <div className="flex items-center gap-1">
+                <span className="text-[var(--color-muted)]">₵</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={extraRate}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    commitTiers(tiers, Math.max(0, Number(e.target.value)))
+                  }
+                  className="w-24 rounded-lg border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-sm disabled:opacity-60"
+                />
+                <span className="text-[var(--color-muted)]">/hr</span>
+              </div>
+            </label>
+          </div>
+
+      <div className="space-y-2 border-t border-[var(--color-line)] pt-3">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-medium text-[var(--color-muted)]">
+            Short-stay hour tiers (1–23 hours)
+          </span>
+          {!disabled && (
+            <button
+              type="button"
+              onClick={() => addTier()}
+              className="rounded-lg border border-[var(--color-line)] bg-white px-2.5 py-1 text-xs font-medium text-[var(--color-ink)] hover:border-[var(--color-accent)] transition"
+            >
+              + Add hour tier
+            </button>
+          )}
+        </div>
+
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {tiers.map((tier, idx) => (
+            <div
+              key={`${tier.hours}-${idx}`}
+              className="flex flex-col gap-2 rounded-lg border border-[var(--color-line)] bg-white p-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={1}
+                    max={23}
+                    value={tier.hours}
+                    disabled={disabled}
+                    aria-label="Hours"
+                    onChange={(e) =>
+                      updateTier(idx, {
+                        hours: Math.max(1, Math.min(23, Math.round(Number(e.target.value) || 1))),
+                      })
+                    }
+                    className="w-14 rounded-md border border-[var(--color-line)] bg-[var(--color-cream)] px-2 py-1 text-xs font-semibold text-center disabled:opacity-60"
+                  />
+                  <span className="text-xs text-[var(--color-muted)]">
+                    {tier.hours === 1 ? 'hour' : 'hours'}
+                  </span>
+                </div>
+                {!disabled && tiers.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => removeTier(idx)}
+                    title="Remove tier"
+                    className="rounded px-1.5 py-0.5 text-xs text-[var(--color-muted)] hover:bg-rose-50 hover:text-rose-700 transition"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs text-[var(--color-muted)]">₵</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={tier.price}
+                  disabled={disabled}
+                  aria-label="Tier price"
+                  onChange={(e) =>
+                    updateTier(idx, { price: Math.max(0, Number(e.target.value) || 0) })
+                  }
+                  className="w-full rounded-md border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-sm font-medium disabled:opacity-60"
+                />
+              </div>
+
               <input
-                type="number"
-                min={0}
-                value={band[key] ?? 0}
+                type="text"
+                value={tier.label ?? ''}
                 disabled={disabled}
-                onChange={(e) =>
-                  onChange({ ...band, [key]: Math.max(0, Number(e.target.value)) })
-                }
-                className="w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 disabled:opacity-60"
+                placeholder="Optional label (e.g. Half day)"
+                onChange={(e) => updateTier(idx, { label: e.target.value })}
+                className="w-full rounded-md border border-[var(--color-line)] bg-[var(--color-cream)]/50 px-2 py-1 text-[11px] text-[var(--color-ink)] placeholder:text-[var(--color-muted)]/70 disabled:opacity-60"
               />
             </div>
-            <span className="text-xs text-[var(--color-muted)]">{formatMoney(band[key] ?? 0)}</span>
-          </label>
-        ))}
+          ))}
+        </div>
+
+        {!disabled && availablePresets.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <span className="text-[11px] text-[var(--color-muted)]">Quick add:</span>
+            {availablePresets.map((preset) => (
+              <button
+                key={preset.hours}
+                type="button"
+                onClick={() => addTier(preset.hours, preset.label)}
+                className="rounded-full border border-[var(--color-line)] bg-white px-2.5 py-0.5 text-[11px] font-medium text-[var(--color-muted)] hover:border-[var(--color-accent)] hover:text-[var(--color-ink)] transition"
+              >
+                + {preset.hours}h{preset.label ? ` (${preset.label})` : ''}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
+
+      <p className="text-[11px] text-[var(--color-muted)]">
+        Full day: {formatMoney(band.fullDay ?? 0)} · Any unlisted duration uses the closest lower tier + {formatMoney(extraRate)}/extra hr.
+      </p>
+        </>
+      )}
     </div>
   )
 }
@@ -82,9 +307,20 @@ export function SettingsPage() {
   const [error, setError] = useState<string | null>(null)
   const [pendingCategorySwitch, setPendingCategorySwitch] = useState<PropertyCategory | null>(null)
 
+  const { hash } = useLocation()
+
   useEffect(() => {
     setForm(settings)
   }, [settings])
+
+  useEffect(() => {
+    if (!hash) return
+    const targetId = hash.replace(/^#/, '')
+    const el = document.getElementById(targetId)
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [hash])
 
   const updateRates = (rates: PropertyRates) => {
     setForm((f) => ({ ...f, rates }))
@@ -97,7 +333,7 @@ export function SettingsPage() {
     setError(null)
     setSaved(false)
     try {
-      await updateSettings(form)
+      await updateSettings({ ...form, ratesConfigured: true })
       setSaved(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save settings')
@@ -217,7 +453,7 @@ export function SettingsPage() {
             )}
           </div>
 
-          <div className="space-y-4 pt-2 border-t border-[var(--color-line)]">
+          <div id="profile" className="space-y-4 pt-2 border-t border-[var(--color-line)] scroll-mt-6">
             <h2 className="text-sm font-semibold text-[var(--color-ink)]">Property Profile</h2>
             <label className="flex flex-col gap-1.5 text-sm">
               <span className="font-medium">Property name</span>
@@ -252,7 +488,7 @@ export function SettingsPage() {
               />
             </label>
 
-            <label className="flex flex-col gap-1.5 text-sm">
+            <label id="guest-info" className="flex flex-col gap-1.5 text-sm scroll-mt-6">
               <span className="font-medium">WiFi password</span>
               <input
                 value={form.wifiPassword ?? ''}
@@ -329,6 +565,14 @@ export function SettingsPage() {
           </div>
 
           {/* Category-Specific Rates Configuration */}
+          <div id="rates" className="scroll-mt-6 space-y-4">
+          {!form.ratesConfigured && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-900">
+              <strong>Starter rates not yet published:</strong> Your Public Guest Page currently
+              hides prices until you review/customize your rates below and click{' '}
+              <strong>Save settings</strong>.
+            </div>
+          )}
           {form.propertyType === 'airbnb' ? (
             <div className="space-y-4 pt-2 border-t border-[var(--color-line)]">
               <div>
@@ -443,90 +687,154 @@ export function SettingsPage() {
                   {form.propertyType === 'resort' ? 'Resort Villa & Room Nightly Rates (₵)' : 'Hotel Room Nightly Rates (₵)'}
                 </h2>
                 <p className="text-xs text-[var(--color-muted)] mt-0.5">
-                  {form.propertyType === 'resort'
-                    ? 'Category nightly rates applied when booking resort chalets, deluxe rooms, and luxury villas.'
-                    : 'Category nightly rates applied when booking hotel rooms and executive suites.'}
+                  Customize each category heading, description, and nightly rate. Uncheck any tier your branch does not offer.
                 </p>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-3">
-                <label className="flex flex-col gap-1.5 text-sm rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)] p-4">
-                  <span className="font-medium text-[var(--color-ink)]">
-                    {form.propertyType === 'resort' ? 'Standard Chalet / Room (₵/night)' : 'Standard Room (₵/night)'}
-                  </span>
-                  <div className="flex items-center gap-1 mt-1">
-                    <span className="text-[var(--color-muted)]">₵</span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={form.hotelRates?.standardNightly ?? DEFAULT_HOTEL_RATES.standardNightly}
-                      disabled={!canEdit}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          hotelRates: {
-                            ...(f.hotelRates ?? DEFAULT_HOTEL_RATES),
-                            standardNightly: Math.max(0, Number(e.target.value)),
-                          },
-                        }))
-                      }
-                      className="w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 disabled:opacity-60"
-                    />
-                  </div>
-                  <span className="text-xs text-[var(--color-muted)] mt-1">{formatMoney(form.hotelRates?.standardNightly ?? DEFAULT_HOTEL_RATES.standardNightly)}</span>
-                </label>
+                {(
+                  [
+                    {
+                      key: 'standard' as const,
+                      priceField: 'standardNightly' as const,
+                      defaultName:
+                        form.propertyType === 'resort' ? 'Standard Chalet / Room' : 'Standard Room',
+                      defaultDesc:
+                        form.propertyType === 'resort'
+                          ? 'Peaceful retreat room with private bath and resort access.'
+                          : 'Comfortable air-conditioned hotel room with en-suite bath and workspace.',
+                    },
+                    {
+                      key: 'deluxe' as const,
+                      priceField: 'deluxeNightly' as const,
+                      defaultName:
+                        form.propertyType === 'resort' ? 'Deluxe Villa / Oceanfront' : 'Deluxe Room',
+                      defaultDesc:
+                        form.propertyType === 'resort'
+                          ? 'Upgraded private villa with scenic views and premium amenities.'
+                          : 'Spacious upgraded room with plush bedding and seating area.',
+                    },
+                    {
+                      key: 'suite' as const,
+                      priceField: 'suiteNightly' as const,
+                      defaultName:
+                        form.propertyType === 'resort'
+                          ? 'Executive Suite / Presidential Villa'
+                          : 'Executive Suite',
+                      defaultDesc:
+                        form.propertyType === 'resort'
+                          ? 'Signature luxury accommodation with private lounge and king bed.'
+                          : 'Expansive king-size executive suite with separate lounge area.',
+                    },
+                  ]
+                ).map((tier) => {
+                  const hotelRates = { ...DEFAULT_HOTEL_RATES, ...form.hotelRates }
+                  const meta = hotelRates[tier.key] ?? {}
+                  const enabled = meta.enabled !== false
+                  const price = hotelRates[tier.priceField]
 
-                <label className="flex flex-col gap-1.5 text-sm rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)] p-4">
-                  <span className="font-medium text-[var(--color-ink)]">
-                    {form.propertyType === 'resort' ? 'Deluxe Villa / Oceanfront (₵/night)' : 'Deluxe Room (₵/night)'}
-                  </span>
-                  <div className="flex items-center gap-1 mt-1">
-                    <span className="text-[var(--color-muted)]">₵</span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={form.hotelRates?.deluxeNightly ?? DEFAULT_HOTEL_RATES.deluxeNightly}
-                      disabled={!canEdit}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          hotelRates: {
-                            ...(f.hotelRates ?? DEFAULT_HOTEL_RATES),
-                            deluxeNightly: Math.max(0, Number(e.target.value)),
-                          },
-                        }))
-                      }
-                      className="w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 disabled:opacity-60"
-                    />
-                  </div>
-                  <span className="text-xs text-[var(--color-muted)] mt-1">{formatMoney(form.hotelRates?.deluxeNightly ?? DEFAULT_HOTEL_RATES.deluxeNightly)}</span>
-                </label>
+                  return (
+                    <div
+                      key={tier.key}
+                      className={`flex flex-col gap-2.5 text-sm rounded-xl border border-[var(--color-line)] p-4 transition ${
+                        enabled ? 'bg-[var(--color-cream)]' : 'bg-[var(--color-cream)]/40 opacity-75'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">
+                          {tier.key} tier
+                        </span>
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--color-ink)] cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={enabled}
+                            disabled={!canEdit}
+                            onChange={(e) =>
+                              setForm((f) => ({
+                                ...f,
+                                hotelRates: {
+                                  ...(f.hotelRates ?? DEFAULT_HOTEL_RATES),
+                                  [tier.key]: {
+                                    ...(f.hotelRates?.[tier.key] ?? {}),
+                                    enabled: e.target.checked,
+                                  },
+                                },
+                              }))
+                            }
+                            className="h-3.5 w-3.5 rounded accent-[var(--color-accent)]"
+                          />
+                          <span>Offered</span>
+                        </label>
+                      </div>
 
-                <label className="flex flex-col gap-1.5 text-sm rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)] p-4">
-                  <span className="font-medium text-[var(--color-ink)]">
-                    {form.propertyType === 'resort' ? 'Executive Suite / Presidential Villa (₵/night)' : 'Executive Suite (₵/night)'}
-                  </span>
-                  <div className="flex items-center gap-1 mt-1">
-                    <span className="text-[var(--color-muted)]">₵</span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={form.hotelRates?.suiteNightly ?? DEFAULT_HOTEL_RATES.suiteNightly}
-                      disabled={!canEdit}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          hotelRates: {
-                            ...(f.hotelRates ?? DEFAULT_HOTEL_RATES),
-                            suiteNightly: Math.max(0, Number(e.target.value)),
-                          },
-                        }))
-                      }
-                      className="w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 disabled:opacity-60"
-                    />
-                  </div>
-                  <span className="text-xs text-[var(--color-muted)] mt-1">{formatMoney(form.hotelRates?.suiteNightly ?? DEFAULT_HOTEL_RATES.suiteNightly)}</span>
-                </label>
+                      <input
+                        type="text"
+                        value={meta.name ?? tier.defaultName}
+                        disabled={!canEdit || !enabled}
+                        placeholder={tier.defaultName}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            hotelRates: {
+                              ...(f.hotelRates ?? DEFAULT_HOTEL_RATES),
+                              [tier.key]: {
+                                ...(f.hotelRates?.[tier.key] ?? {}),
+                                name: e.target.value,
+                              },
+                            },
+                          }))
+                        }
+                        className="w-full rounded-lg border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-xs font-semibold text-[var(--color-ink)] disabled:opacity-60"
+                      />
+
+                      {enabled && (
+                        <>
+                          <div className="flex items-center gap-1">
+                            <span className="text-[var(--color-muted)]">₵</span>
+                            <input
+                              type="number"
+                              min={0}
+                              value={price}
+                              disabled={!canEdit}
+                              onChange={(e) =>
+                                setForm((f) => ({
+                                  ...f,
+                                  hotelRates: {
+                                    ...(f.hotelRates ?? DEFAULT_HOTEL_RATES),
+                                    [tier.priceField]: Math.max(0, Number(e.target.value)),
+                                  },
+                                }))
+                              }
+                              className="w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 disabled:opacity-60"
+                            />
+                            <span className="text-xs text-[var(--color-muted)] shrink-0">/night</span>
+                          </div>
+
+                          <input
+                            type="text"
+                            value={meta.description ?? ''}
+                            disabled={!canEdit}
+                            placeholder={tier.defaultDesc}
+                            onChange={(e) =>
+                              setForm((f) => ({
+                                ...f,
+                                hotelRates: {
+                                  ...(f.hotelRates ?? DEFAULT_HOTEL_RATES),
+                                  [tier.key]: {
+                                    ...(f.hotelRates?.[tier.key] ?? {}),
+                                    description: e.target.value,
+                                  },
+                                },
+                              }))
+                            }
+                            className="w-full rounded-lg border border-[var(--color-line)] bg-white/80 px-2.5 py-1.5 text-[11px] text-[var(--color-ink)] placeholder:text-[var(--color-muted)]/70 disabled:opacity-60"
+                          />
+                          <span className="text-xs text-[var(--color-muted)]">{formatMoney(price)} / night</span>
+                        </>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
             </div>
           ) : (
@@ -534,29 +842,36 @@ export function SettingsPage() {
               <div>
                 <h2 className="text-sm font-semibold text-[var(--color-ink)]">Guest House Hourly & Daily Rates (₵)</h2>
                 <p className="text-xs text-[var(--color-muted)] mt-0.5">
-                  Applied when booking based on whether the room has air conditioning.
+                  Rename any room category, customize short-stay hour tiers, or turn off categories this branch does not offer.
                 </p>
               </div>
               <RateBandFields
-                title="Air conditioned"
+                slotHint="Standard AC Rooms"
+                defaultTitle="Deluxe AC Room"
+                defaultDescription="Comfortable air-conditioned room with private bath, desk, and TV."
                 band={form.rates.ac}
                 disabled={!canEdit}
                 onChange={(ac) => updateRates({ ...form.rates, ac })}
               />
               <RateBandFields
-                title="Air conditioned (King size / Suite)"
+                slotHint="AC Suites / King Rooms"
+                defaultTitle="Executive AC Suite"
+                defaultDescription="Spacious king-size room with cooling and lounge area."
                 band={form.rates.acKing}
                 disabled={!canEdit}
                 onChange={(acKing) => updateRates({ ...form.rates, acKing })}
               />
               <RateBandFields
-                title="Non air conditioned"
+                slotHint="Non-AC / Fan Rooms"
+                defaultTitle="Standard Non-AC"
+                defaultDescription="Clean, airy room equipped with ceiling fan and private bathroom."
                 band={form.rates.nonAc}
                 disabled={!canEdit}
                 onChange={(nonAc) => updateRates({ ...form.rates, nonAc })}
               />
             </div>
           )}
+          </div>
 
           {error && (
             <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>

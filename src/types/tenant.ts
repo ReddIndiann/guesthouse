@@ -16,6 +16,15 @@ export interface PublicPropertyUnit {
   type: RoomType
 }
 
+export interface PublicRoomCategoriesPresent {
+  ac: boolean
+  acKing: boolean
+  nonAc: boolean
+  standard: boolean
+  deluxe: boolean
+  suite: boolean
+}
+
 /**
  * Sanitized public stay listing stored in `publicProperties/{propertyId}`.
  * NEVER include private fields such as wifiPassword, doorCode, defaultDoorCode,
@@ -33,9 +42,12 @@ export interface PublicPropertyListing {
   propertyType: PropertyCategory
   checkInTime: string
   checkOutTime: string
+  ratesConfigured: boolean
   rates: PropertyRates
   hotelRates: HotelRates
   airbnbRates: AirbnbRates
+  amenities: string[]
+  roomCategoriesPresent: PublicRoomCategoriesPresent
   availableRoomCount: number
   totalRoomCount: number
   availableUnits: PublicPropertyUnit[]

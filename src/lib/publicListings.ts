@@ -7,11 +7,24 @@ import {
   type PropertySettings,
   type Room,
 } from '../types'
-import type { PublicPropertyListing, PublicPropertyUnit } from '../types/tenant'
-import { mergePropertyRates } from '../utils/pricing'
+import type {
+  PublicPropertyListing,
+  PublicPropertyUnit,
+  PublicRoomCategoriesPresent,
+} from '../types/tenant'
+import { mergePropertyRates, resolveHotelTier, roomHasAirConditioning } from '../utils/pricing'
 import { db } from './firebase'
 
 const PUBLIC_PROPERTIES_COLLECTION = 'publicProperties'
+
+const EMPTY_CATEGORIES_PRESENT: PublicRoomCategoriesPresent = {
+  ac: false,
+  acKing: false,
+  nonAc: false,
+  standard: false,
+  deluxe: false,
+  suite: false,
+}
 
 function sanitizePropertyCategory(value?: string): PropertyCategory {
   if (value === 'hotel' || value === 'airbnb' || value === 'resort' || value === 'guesthouse') {
@@ -33,6 +46,52 @@ export function buildAvailableUnits(rooms: Room[]): PublicPropertyUnit[] {
         ? { nightlyPrice: r.nightlyPrice }
         : {}),
     }))
+}
+
+export function extractPropertyAmenities(rooms: Room[]): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+  let anyAc = false
+
+  for (const room of rooms) {
+    if (roomHasAirConditioning(room)) {
+      anyAc = true
+    }
+    if (!Array.isArray(room.amenities)) continue
+    for (const raw of room.amenities) {
+      const cleaned = raw.trim()
+      if (!cleaned) continue
+      const key = cleaned.toLowerCase()
+      if (!seen.has(key)) {
+        seen.add(key)
+        result.push(cleaned)
+      }
+    }
+  }
+
+  if (anyAc && !seen.has('ac') && !seen.has('air conditioning')) {
+    result.unshift('Air Conditioning')
+  }
+
+  return result
+}
+
+export function computeRoomCategoriesPresent(rooms: Room[]): PublicRoomCategoriesPresent {
+  const present: PublicRoomCategoriesPresent = { ...EMPTY_CATEGORIES_PRESENT }
+  for (const room of rooms) {
+    const hasAc = roomHasAirConditioning(room)
+    if (hasAc && room.type === 'suite') {
+      present.acKing = true
+    } else if (hasAc) {
+      present.ac = true
+    } else {
+      present.nonAc = true
+    }
+
+    const hotelTier = resolveHotelTier(room)
+    present[hotelTier] = true
+  }
+  return present
 }
 
 export interface SyncPublicPropertyInput {
@@ -77,6 +136,7 @@ export async function syncPublicPropertyListing(
     payload.propertyType = sanitizePropertyCategory(settings.propertyType)
     payload.checkInTime = settings.checkInTime || DEFAULT_PROPERTY_SETTINGS.checkInTime
     payload.checkOutTime = settings.checkOutTime || DEFAULT_PROPERTY_SETTINGS.checkOutTime
+    payload.ratesConfigured = Boolean(settings.ratesConfigured)
     payload.rates = mergePropertyRates(settings.rates)
     payload.hotelRates = { ...DEFAULT_HOTEL_RATES, ...settings.hotelRates }
     payload.airbnbRates = { ...DEFAULT_AIRBNB_RATES, ...settings.airbnbRates }
@@ -87,6 +147,8 @@ export async function syncPublicPropertyListing(
     payload.totalRoomCount = input.rooms.length
     payload.availableRoomCount = availableUnits.length
     payload.availableUnits = availableUnits
+    payload.amenities = extractPropertyAmenities(input.rooms)
+    payload.roomCategoriesPresent = computeRoomCategoriesPresent(input.rooms)
   }
 
   await setDoc(doc(db, PUBLIC_PROPERTIES_COLLECTION, propertyId), payload, { merge: true })
@@ -125,9 +187,15 @@ export async function loadPublicPropertyListing(
     propertyType: sanitizePropertyCategory(raw.propertyType),
     checkInTime: raw.checkInTime || DEFAULT_PROPERTY_SETTINGS.checkInTime,
     checkOutTime: raw.checkOutTime || DEFAULT_PROPERTY_SETTINGS.checkOutTime,
+    ratesConfigured: Boolean(raw.ratesConfigured),
     rates: mergePropertyRates(raw.rates),
     hotelRates: { ...DEFAULT_HOTEL_RATES, ...raw.hotelRates },
     airbnbRates: { ...DEFAULT_AIRBNB_RATES, ...raw.airbnbRates },
+    amenities: Array.isArray(raw.amenities) ? raw.amenities : [],
+    roomCategoriesPresent: {
+      ...EMPTY_CATEGORIES_PRESENT,
+      ...raw.roomCategoriesPresent,
+    },
     availableRoomCount: raw.availableRoomCount ?? 0,
     totalRoomCount: raw.totalRoomCount ?? 0,
     availableUnits: Array.isArray(raw.availableUnits) ? raw.availableUnits : [],

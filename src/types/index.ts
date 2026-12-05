@@ -10,11 +10,29 @@ export type BookingRateType = 'full_day' | 'per_hour' | 'two_hours' | 'nightly'
 
 export type PropertyCategory = 'guesthouse' | 'hotel' | 'airbnb' | 'resort'
 
+export type HotelRoomTier = 'standard' | 'deluxe' | 'suite'
+
+export interface HourlyRateTier {
+  hours: number
+  price: number
+  label?: string
+}
+
 export interface RoomRateBand {
   fullDay: number
   oneHour: number
   twoHours: number
   threeHours: number
+  /** Custom hour tiers (1–23h). Falls back to oneHour/twoHours/threeHours when omitted. */
+  hourlyTiers?: HourlyRateTier[]
+  /** Rate per additional hour beyond the highest configured tier. */
+  extraHourRate?: number
+  /** Custom display name for this room category */
+  name?: string
+  /** Custom short description shown on the public stay page */
+  description?: string
+  /** Whether this branch offers this category (defaults to true) */
+  enabled?: boolean
 }
 
 export interface PropertyRates {
@@ -30,10 +48,19 @@ export interface AirbnbRates {
   securityDeposit?: number
 }
 
+export interface HotelTierMeta {
+  name?: string
+  description?: string
+  enabled?: boolean
+}
+
 export interface HotelRates {
   standardNightly: number
   deluxeNightly: number
   suiteNightly: number
+  standard?: HotelTierMeta
+  deluxe?: HotelTierMeta
+  suite?: HotelTierMeta
 }
 
 export const DEFAULT_AIRBNB_RATES: AirbnbRates = {
@@ -70,6 +97,7 @@ export interface PropertySettings {
   wifiPassword?: string
   lastNightAuditDate?: string
   suggestionToken?: string
+  ratesConfigured?: boolean
   accentColor?: string
   colorThemeId?: string
 }
@@ -135,6 +163,8 @@ export interface Room {
   amenities: string[]
   cleaningStartedAt?: string
   unitCategory?: string
+  rateTier?: HotelRoomTier
+  conditionNotes?: string
   doorCode?: string
   nightlyPrice?: number
 }
@@ -174,6 +204,8 @@ export interface Booking {
   doorCode?: string
   status: BookingStatus
   baseAmount?: number
+  standardAmount?: number
+  customPriceReason?: string
   totalAmount: number
   amountPaid: number
   paymentStatus: PaymentStatus
@@ -226,6 +258,8 @@ export interface NewBookingInput {
   nights?: number
   cleaningFee?: number
   doorCode?: string
+  customPriceOverride?: number
+  customPriceReason?: string
   amountPaid?: number
   paymentMethod?: PaymentMethod
   momoProvider?: MoMoProvider
@@ -242,6 +276,8 @@ export interface RoomInput {
   capacity: number
   amenities: string[]
   unitCategory?: string
+  rateTier?: HotelRoomTier
+  conditionNotes?: string
   doorCode?: string
   nightlyPrice?: number
 }
@@ -429,3 +465,32 @@ export interface AddBookingChargeInput {
 export interface ChangeBookingRoomInput {
   newRoomId: string
 }
+
+export type WaitlistStatus = 'waiting' | 'notified' | 'booked' | 'cancelled'
+
+export interface WaitlistEntry {
+  id: string
+  guestName: string
+  guestPhone: string
+  guestEmail?: string
+  guestIdNumber?: string
+  checkIn: string
+  checkOut: string
+  checkInTime?: string
+  checkOutTime?: string
+  rateType: BookingRateType
+  hours?: number
+  preferredRoomId?: string
+  preferredRoomNumber?: string
+  preferAirConditioning?: boolean
+  notes?: string
+  status: WaitlistStatus
+  createdAt: string
+  notifiedAt?: string
+  convertedBookingId?: string
+}
+
+export type NewWaitlistInput = Omit<
+  WaitlistEntry,
+  'id' | 'status' | 'createdAt' | 'notifiedAt' | 'convertedBookingId'
+>

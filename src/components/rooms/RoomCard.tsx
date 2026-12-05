@@ -1,6 +1,6 @@
 import type { Room } from '../../types'
 import { useGuestplace } from '../../context/GuestplaceContext'
-import { formatRateSummary, roomHasAirConditioning } from '../../utils/pricing'
+import { formatPropertyRateSummary, roomHasAirConditioning } from '../../utils/pricing'
 import { StatusLabel } from '../ui/StatusLabel'
 
 interface RoomCardProps {
@@ -30,8 +30,11 @@ export function RoomCard({ room, guestName, onClick }: RoomCardProps) {
         {room.type} · Floor {room.floor} · {hasAC ? 'AC' : 'Non-AC'}
       </p>
       <p className="mt-3 text-xs font-medium text-[var(--color-ink)] sm:mt-4 sm:text-sm">
-        {formatRateSummary(settings.rates, room)}
+        {formatPropertyRateSummary(settings, room)}
       </p>
+      {room.conditionNotes && (
+        <p className="mt-1 truncate text-[11px] text-amber-800">{room.conditionNotes}</p>
+      )}
       {guestName && (
         <p className="mt-1.5 truncate text-xs text-[var(--color-muted)]">{guestName}</p>
       )}

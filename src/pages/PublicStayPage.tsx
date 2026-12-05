@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom'
 import { loadPublicPropertyListing } from '../lib/publicListings'
 import type { PublicPropertyListing } from '../types/tenant'
 import { formatMoney } from '../utils/currency'
+import { getHourlyTiers } from '../utils/pricing'
 
 export function PublicStayPage() {
   const { identifier } = useParams<{ identifier: string }>()
@@ -30,7 +31,7 @@ export function PublicStayPage() {
         setListing(data)
       } catch (err) {
         console.error(err)
-        if (!cancelled) setError('Failed to load guest house details')
+        if (!cancelled) setError('Failed to load property details')
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -57,7 +58,9 @@ export function PublicStayPage() {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center bg-[#FAF8F5] p-6 text-center">
         <h1 className="text-xl font-bold text-stone-900">Property Not Found</h1>
-        <p className="mt-2 text-sm text-stone-500 max-w-sm">{error || 'The requested property could not be located.'}</p>
+        <p className="mt-2 text-sm text-stone-500 max-w-sm">
+          {error || 'The requested property could not be located.'}
+        </p>
         <Link to="/" className="mt-6 rounded-lg bg-stone-900 px-4 py-2 text-xs font-semibold text-white">
           Go to Guestplace Home
         </Link>
@@ -71,16 +74,131 @@ export function PublicStayPage() {
   const isResort = propertyType === 'resort'
   const isHotelOrResort = isHotel || isResort
   const isAirbnb = propertyType === 'airbnb'
+  const ratesReady = listing.ratesConfigured
+  const hasRoomsConfigured = listing.totalRoomCount > 0
+  const present = listing.roomCategoriesPresent
+
   const rates = listing.rates
   const hotelRates = listing.hotelRates
   const airbnbRates = listing.airbnbRates
   const availableCount = listing.availableRoomCount
   const availableUnits = listing.availableUnits
-  const lowestHotelRate = Math.min(
-    hotelRates.standardNightly,
-    hotelRates.deluxeNightly,
-    hotelRates.suiteNightly,
-  )
+
+  // Build visible Hotel / Resort cards (only enabled + present when rooms are configured)
+  const hotelCards = [
+    {
+      key: 'standard' as const,
+      badge: isResort ? 'Chalet' : 'Standard',
+      badgeClass: 'bg-stone-100 text-stone-700',
+      capacityLabel: '1-2 Guests',
+      featured: false,
+      title:
+        hotelRates.standard?.name?.trim() ||
+        (isResort ? 'Standard Chalet / Room' : 'Standard Room'),
+      description:
+        hotelRates.standard?.description?.trim() ||
+        (isResort
+          ? 'Peaceful retreat accommodation with private bath and resort access.'
+          : 'Comfortable air-conditioned hotel room with en-suite bath and workspace.'),
+      price: hotelRates.standardNightly,
+      enabled: hotelRates.standard?.enabled !== false,
+    },
+    {
+      key: 'deluxe' as const,
+      badge: isResort ? 'Deluxe Villa' : 'Deluxe',
+      badgeClass: 'bg-blue-50 text-blue-800 border border-blue-200',
+      capacityLabel: '2 Guests',
+      featured: true,
+      title:
+        hotelRates.deluxe?.name?.trim() ||
+        (isResort ? 'Deluxe Villa / Oceanfront' : 'Deluxe Room'),
+      description:
+        hotelRates.deluxe?.description?.trim() ||
+        (isResort
+          ? 'Upgraded private villa with scenic views and spacious living space.'
+          : 'Spacious upgraded room with plush bedding and seating nook.'),
+      price: hotelRates.deluxeNightly,
+      enabled: hotelRates.deluxe?.enabled !== false,
+    },
+    {
+      key: 'suite' as const,
+      badge: isResort ? 'Luxury Suite' : 'Suite / King Size',
+      badgeClass: 'bg-amber-50 text-amber-800 border border-amber-200',
+      capacityLabel: 'King Bed',
+      featured: false,
+      title:
+        hotelRates.suite?.name?.trim() ||
+        (isResort ? 'Executive Suite / Presidential Villa' : 'Executive Suite'),
+      description:
+        hotelRates.suite?.description?.trim() ||
+        (isResort
+          ? 'Signature luxury accommodation with private lounge and king bed.'
+          : 'Expansive king-size executive suite with separate lounge area.'),
+      price: hotelRates.suiteNightly,
+      enabled: hotelRates.suite?.enabled !== false,
+    },
+  ].filter((c) => c.enabled && (!hasRoomsConfigured || present[c.key]))
+
+  // Build visible Guest House cards (only enabled + present when rooms are configured)
+  const guesthouseCards = [
+    {
+      key: 'ac' as const,
+      badge: 'Air Conditioned',
+      badgeClass: 'bg-blue-50 text-blue-800 border border-blue-200',
+      capacityLabel: '1-2 Guests',
+      featured: false,
+      title: rates.ac.name?.trim() || 'Deluxe AC Room',
+      description:
+        rates.ac.description?.trim() ||
+        'Comfortable air-conditioned room with private bath, desk, and TV.',
+      band: rates.ac,
+      tiers: getHourlyTiers(rates.ac),
+      enabled: rates.ac.enabled !== false,
+    },
+    {
+      key: 'acKing' as const,
+      badge: 'Suite / King Size',
+      badgeClass: 'bg-amber-50 text-amber-800 border border-amber-200',
+      capacityLabel: 'King Bed',
+      featured: true,
+      title: rates.acKing.name?.trim() || 'Executive AC Suite',
+      description:
+        rates.acKing.description?.trim() ||
+        'Spacious king-size room with cooling and lounge area.',
+      band: rates.acKing,
+      tiers: getHourlyTiers(rates.acKing),
+      enabled: rates.acKing.enabled !== false,
+    },
+    {
+      key: 'nonAc' as const,
+      badge: 'Fan Cooled',
+      badgeClass: 'bg-stone-100 text-stone-700',
+      capacityLabel: 'Budget Friendly',
+      featured: false,
+      title: rates.nonAc.name?.trim() || 'Standard Non-AC',
+      description:
+        rates.nonAc.description?.trim() ||
+        'Clean, airy room equipped with ceiling fan and private bathroom.',
+      band: rates.nonAc,
+      tiers: getHourlyTiers(rates.nonAc),
+      enabled: rates.nonAc.enabled !== false,
+    },
+  ].filter((c) => c.enabled && (!hasRoomsConfigured || present[c.key]))
+
+  // Hero starting-price calculations strictly from visible categories
+  const lowestHotelRate =
+    hotelCards.length > 0 ? Math.min(...hotelCards.map((c) => c.price)) : null
+  const highestHotelRate =
+    hotelCards.length > 1 ? Math.max(...hotelCards.map((c) => c.price)) : null
+
+  const lowestGuesthouseDaily =
+    guesthouseCards.length > 0 ? Math.min(...guesthouseCards.map((c) => c.band.fullDay)) : null
+  const visibleShortStayPrices = guesthouseCards
+    .flatMap((c) => c.tiers.map((t) => t.price))
+    .filter((p) => p > 0)
+  const lowestShortStayRate =
+    visibleShortStayPrices.length > 0 ? Math.min(...visibleShortStayPrices) : null
+
   const airbnbUnitRates = availableUnits
     .map((u) => u.nightlyPrice)
     .filter((p): p is number => typeof p === 'number' && p > 0)
@@ -88,6 +206,9 @@ export function PublicStayPage() {
     airbnbUnitRates.length > 0
       ? Math.min(airbnbRates.nightlyRate, ...airbnbUnitRates)
       : airbnbRates.nightlyRate
+
+  const gridColsClass = (count: number) =>
+    count <= 1 ? 'sm:grid-cols-1 max-w-md' : count === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'
 
   const handleWhatsAppBooking = (roomTypeLabel?: string) => {
     let phone = (listing.phone || '').replace(/[^0-9]/g, '')
@@ -97,7 +218,9 @@ export function PublicStayPage() {
     const msg = `Hello ${propName}! I would like to inquire about reserving a room${
       roomTypeLabel ? ` (${roomTypeLabel})` : ''
     }. Are you available today?`
-    const url = phone ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`
+    const url = phone
+      ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`
     window.open(url, '_blank')
   }
 
@@ -113,7 +236,9 @@ export function PublicStayPage() {
             <div>
               <p className="font-bold text-sm text-stone-900 leading-tight">{propName}</p>
               {listing.code && (
-                <span className="font-mono text-[10px] text-stone-500 uppercase tracking-wider">{listing.code}</span>
+                <span className="font-mono text-[10px] text-stone-500 uppercase tracking-wider">
+                  {listing.code}
+                </span>
               )}
             </div>
           </div>
@@ -148,18 +273,17 @@ export function PublicStayPage() {
         <div className="relative overflow-hidden rounded-3xl border border-stone-200 bg-white p-6 sm:p-10 shadow-sm">
           {listing.imageUrl && (
             <div className="mb-6 -mx-6 sm:-mx-10 -mt-6 sm:-mt-10 h-48 sm:h-64 overflow-hidden border-b border-stone-100">
-              <img
-                src={listing.imageUrl}
-                alt={propName}
-                className="h-full w-full object-cover"
-              />
+              <img src={listing.imageUrl} alt={propName} className="h-full w-full object-cover" />
             </div>
           )}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-2">
                 <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 border border-emerald-200">
-                  ● {availableCount > 0 ? `${availableCount} Rooms Available Today` : 'Open for Reservations'}
+                  ●{' '}
+                  {availableCount > 0
+                    ? `${availableCount} ${isAirbnb ? 'Units' : 'Rooms'} Available Today`
+                    : 'Open for Reservations'}
                 </span>
                 {listing.code && (
                   <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-mono text-stone-600">
@@ -182,16 +306,24 @@ export function PublicStayPage() {
             </div>
 
             <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4 sm:text-right shrink-0">
-              {isHotelOrResort ? (
+              {!ratesReady ? (
+                <>
+                  <p className="text-xs text-stone-500 font-medium">Room Rates</p>
+                  <p className="text-lg font-extrabold text-stone-900 mt-0.5">Available on Request</p>
+                  <p className="text-[11px] text-stone-500 mt-1">Contact front desk for today’s rates</p>
+                </>
+              ) : isHotelOrResort && lowestHotelRate !== null ? (
                 <>
                   <p className="text-xs text-stone-500 font-medium">Nightly Stays From</p>
                   <p className="text-2xl font-black text-stone-900 mt-0.5">
                     {formatMoney(lowestHotelRate)}
                     <span className="text-xs font-medium text-stone-500"> / night</span>
                   </p>
-                  <p className="text-[11px] text-stone-500 mt-1">
-                    Suites from {formatMoney(hotelRates.suiteNightly)} / night
-                  </p>
+                  {highestHotelRate !== null && highestHotelRate > lowestHotelRate && (
+                    <p className="text-[11px] text-stone-500 mt-1">
+                      Up to {formatMoney(highestHotelRate)} / night
+                    </p>
+                  )}
                 </>
               ) : isAirbnb ? (
                 <>
@@ -206,192 +338,159 @@ export function PublicStayPage() {
                       : `Self check-in from ${listing.checkInTime || '14:00'}`}
                   </p>
                 </>
-              ) : (
+              ) : lowestGuesthouseDaily !== null ? (
                 <>
                   <p className="text-xs text-stone-500 font-medium">Standard Overnight From</p>
                   <p className="text-2xl font-black text-stone-900 mt-0.5">
-                    {formatMoney(rates.ac.fullDay)}
+                    {formatMoney(lowestGuesthouseDaily)}
                   </p>
-                  <p className="text-[11px] text-stone-500 mt-1">
-                    Short stays starting from {formatMoney(rates.nonAc.oneHour)}
-                  </p>
+                  {lowestShortStayRate !== null && (
+                    <p className="text-[11px] text-stone-500 mt-1">
+                      Short stays starting from {formatMoney(lowestShortStayRate)}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-stone-500 font-medium">Room Rates</p>
+                  <p className="text-lg font-extrabold text-stone-900 mt-0.5">Available on Request</p>
                 </>
               )}
             </div>
           </div>
 
-          {/* Quick Amenities */}
-          <div className="mt-8 border-t border-stone-100 pt-6">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-stone-500 mb-3">
-              Property Amenities & Highlights
-            </h3>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              <div className="flex items-center gap-2 rounded-xl bg-stone-50 p-2.5 border border-stone-100 font-medium text-stone-800">
-                <svg className="w-4 h-4 text-amber-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-                </svg>
-                <span>24/7 Power / Gen</span>
-              </div>
-              <div className="flex items-center gap-2 rounded-xl bg-stone-50 p-2.5 border border-stone-100 font-medium text-stone-800">
-                <svg className="w-4 h-4 text-cyan-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                </svg>
-                <span>Air Conditioning</span>
-              </div>
-              <div className="flex items-center gap-2 rounded-xl bg-stone-50 p-2.5 border border-stone-100 font-medium text-stone-800">
-                <svg className="w-4 h-4 text-blue-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0" />
-                </svg>
-                <span>High-Speed Wi-Fi</span>
-              </div>
-              <div className="flex items-center gap-2 rounded-xl bg-stone-50 p-2.5 border border-stone-100 font-medium text-stone-800">
-                <svg className="w-4 h-4 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                </svg>
-                <span>24/7 Security</span>
+          {/* Real Amenities derived from configured rooms */}
+          {listing.amenities.length > 0 && (
+            <div className="mt-8 border-t border-stone-100 pt-6">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-stone-500 mb-3">
+                Property Amenities & Highlights
+              </h3>
+              <div className="flex flex-wrap gap-2 text-xs">
+                {listing.amenities.map((amenity) => (
+                  <div
+                    key={amenity}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-stone-50 px-3 py-2 border border-stone-100 font-medium text-stone-800"
+                  >
+                    <svg className="w-3.5 h-3.5 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                    <span>{amenity}</span>
+                  </div>
+                ))}
               </div>
             </div>
-          </div>
+          )}
         </div>
 
-        {/* Room Types & Transparent Rates */}
-        {isHotelOrResort ? (
-          <section className="space-y-4">
-            <div>
-              <h2 className="text-xl font-bold text-stone-900">
-                {isResort ? 'Villas, Chalets & Nightly Rates' : 'Room Tiers & Nightly Rates'}
-              </h2>
-              <p className="text-xs text-stone-500 mt-0.5">
-                Overnight reservations with full hospitality service. Standard check-in {listing.checkInTime || '14:00'} · Check-out {listing.checkOutTime || '11:00'}.
-              </p>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-3">
-              {/* Standard */}
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm flex flex-col justify-between space-y-4">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-stone-700">
-                      {isResort ? 'Chalet' : 'Standard'}
-                    </span>
-                    <span className="text-xs text-stone-500">1-2 Guests</span>
-                  </div>
-                  <h3 className="text-base font-bold text-stone-900 mt-2">
-                    {isResort ? 'Standard Chalet / Room' : 'Standard Room'}
-                  </h3>
-                  <p className="text-xs text-stone-500 mt-1">
-                    {isResort
-                      ? 'Peaceful retreat accommodation with private bath, Wi-Fi, and resort access.'
-                      : 'Comfortable air-conditioned hotel room with en-suite bath, workspace, and TV.'}
-                  </p>
-
-                  <div className="mt-4 border-t border-stone-100 pt-3">
-                    <p className="text-[11px] text-stone-500 uppercase tracking-wider font-semibold">Nightly Rate</p>
-                    <p className="text-2xl font-black text-emerald-800 mt-0.5">
-                      {formatMoney(hotelRates.standardNightly)}
-                      <span className="text-xs font-medium text-stone-500"> / night</span>
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleWhatsAppBooking(isResort ? 'Standard Chalet / Room' : 'Standard Room')}
-                  className="w-full rounded-xl bg-stone-900 py-2.5 text-xs font-semibold text-white hover:bg-stone-800 transition"
+        {/* Rates Section */}
+        {!ratesReady ? (
+          <section className="rounded-2xl border border-stone-200 bg-white p-6 sm:p-8 shadow-sm text-center space-y-3">
+            <h2 className="text-lg font-bold text-stone-900">Rates Available Upon Inquiry</h2>
+            <p className="text-xs sm:text-sm text-stone-500 max-w-md mx-auto">
+              Reach out to our front desk on WhatsApp or phone for current room availability and
+              today’s rates.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => handleWhatsAppBooking()}
+                className="rounded-xl bg-emerald-700 px-5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-800 transition"
+              >
+                Inquire via WhatsApp
+              </button>
+              {listing.phone && (
+                <a
+                  href={`tel:${listing.phone}`}
+                  className="rounded-xl border border-stone-300 bg-white px-5 py-2.5 text-xs font-semibold text-stone-800 hover:bg-stone-50 transition"
                 >
-                  Inquire & Book
-                </button>
-              </div>
-
-              {/* Deluxe */}
-              <div className="rounded-2xl border-2 border-amber-300 bg-white p-5 shadow-sm flex flex-col justify-between space-y-4 relative">
-                <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-950 shadow-sm">
-                  Most Popular
-                </div>
-                <div>
-                  <div className="flex items-center justify-between pt-1">
-                    <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-800 border border-blue-200">
-                      {isResort ? 'Deluxe Villa' : 'Deluxe'}
-                    </span>
-                    <span className="text-xs text-stone-500">2 Guests</span>
-                  </div>
-                  <h3 className="text-base font-bold text-stone-900 mt-2">
-                    {isResort ? 'Deluxe Villa / Oceanfront' : 'Deluxe Room'}
-                  </h3>
-                  <p className="text-xs text-stone-500 mt-1">
-                    {isResort
-                      ? 'Upgraded private villa with scenic views, spacious living space, and premium amenities.'
-                      : 'Spacious upgraded room with plush bedding, seating nook, and elevated finishes.'}
-                  </p>
-
-                  <div className="mt-4 border-t border-stone-100 pt-3">
-                    <p className="text-[11px] text-stone-500 uppercase tracking-wider font-semibold">Nightly Rate</p>
-                    <p className="text-2xl font-black text-emerald-800 mt-0.5">
-                      {formatMoney(hotelRates.deluxeNightly)}
-                      <span className="text-xs font-medium text-stone-500"> / night</span>
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleWhatsAppBooking(isResort ? 'Deluxe Villa / Oceanfront' : 'Deluxe Room')}
-                  className="w-full rounded-xl bg-amber-900 py-2.5 text-xs font-semibold text-white hover:bg-amber-950 transition"
-                >
-                  Inquire & Book
-                </button>
-              </div>
-
-              {/* Executive Suite */}
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm flex flex-col justify-between space-y-4">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800 border border-amber-200">
-                      {isResort ? 'Luxury Suite' : 'Suite / King Size'}
-                    </span>
-                    <span className="text-xs text-stone-500">King Bed</span>
-                  </div>
-                  <h3 className="text-base font-bold text-stone-900 mt-2">
-                    {isResort ? 'Executive Suite / Presidential Villa' : 'Executive Suite'}
-                  </h3>
-                  <p className="text-xs text-stone-500 mt-1">
-                    {isResort
-                      ? 'Signature luxury accommodation with private lounge, king bed, and VIP hospitality.'
-                      : 'Expansive king-size executive suite with separate lounge area and luxury amenities.'}
-                  </p>
-
-                  <div className="mt-4 border-t border-stone-100 pt-3">
-                    <p className="text-[11px] text-stone-500 uppercase tracking-wider font-semibold">Nightly Rate</p>
-                    <p className="text-2xl font-black text-emerald-800 mt-0.5">
-                      {formatMoney(hotelRates.suiteNightly)}
-                      <span className="text-xs font-medium text-stone-500"> / night</span>
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleWhatsAppBooking(isResort ? 'Executive Suite / Presidential Villa' : 'Executive Suite')}
-                  className="w-full rounded-xl bg-stone-900 py-2.5 text-xs font-semibold text-white hover:bg-stone-800 transition"
-                >
-                  Inquire & Book
-                </button>
-              </div>
+                  Call {listing.phone}
+                </a>
+              )}
             </div>
           </section>
+        ) : isHotelOrResort ? (
+          hotelCards.length > 0 && (
+            <section className="space-y-4">
+              <div>
+                <h2 className="text-xl font-bold text-stone-900">
+                  {isResort ? 'Villas, Chalets & Nightly Rates' : 'Room Tiers & Nightly Rates'}
+                </h2>
+                <p className="text-xs text-stone-500 mt-0.5">
+                  Overnight reservations with full hospitality service. Standard check-in{' '}
+                  {listing.checkInTime || '14:00'} · Check-out {listing.checkOutTime || '11:00'}.
+                </p>
+              </div>
+
+              <div className={`grid gap-4 ${gridColsClass(hotelCards.length)}`}>
+                {hotelCards.map((card) => (
+                  <div
+                    key={card.key}
+                    className={`rounded-2xl bg-white p-5 shadow-sm flex flex-col justify-between space-y-4 relative ${
+                      card.featured && hotelCards.length > 1
+                        ? 'border-2 border-amber-300'
+                        : 'border border-stone-200'
+                    }`}
+                  >
+                    {card.featured && hotelCards.length > 1 && (
+                      <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-950 shadow-sm">
+                        Most Popular
+                      </div>
+                    )}
+                    <div>
+                      <div className="flex items-center justify-between pt-1">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${card.badgeClass}`}
+                        >
+                          {card.badge}
+                        </span>
+                        <span className="text-xs text-stone-500">{card.capacityLabel}</span>
+                      </div>
+                      <h3 className="text-base font-bold text-stone-900 mt-2">{card.title}</h3>
+                      <p className="text-xs text-stone-500 mt-1">{card.description}</p>
+
+                      <div className="mt-4 border-t border-stone-100 pt-3">
+                        <p className="text-[11px] text-stone-500 uppercase tracking-wider font-semibold">
+                          Nightly Rate
+                        </p>
+                        <p className="text-2xl font-black text-emerald-800 mt-0.5">
+                          {formatMoney(card.price)}
+                          <span className="text-xs font-medium text-stone-500"> / night</span>
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleWhatsAppBooking(card.title)}
+                      className={`w-full rounded-xl py-2.5 text-xs font-semibold text-white transition ${
+                        card.featured && hotelCards.length > 1
+                          ? 'bg-amber-900 hover:bg-amber-950'
+                          : 'bg-stone-900 hover:bg-stone-800'
+                      }`}
+                    >
+                      Inquire & Book
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )
         ) : isAirbnb ? (
           <section className="space-y-4">
             <div>
               <h2 className="text-xl font-bold text-stone-900">Apartment & Nightly Rates</h2>
               <p className="text-xs text-stone-500 mt-0.5">
-                Flexible short-stay apartments with self check-in. Check-in {listing.checkInTime || '14:00'} · Check-out {listing.checkOutTime || '11:00'}.
+                Flexible short-stay apartments with self check-in. Check-in{' '}
+                {listing.checkInTime || '14:00'} · Check-out {listing.checkOutTime || '11:00'}.
               </p>
             </div>
 
             <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm space-y-5">
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-xl border border-stone-100 bg-stone-50 p-4">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">Standard Nightly</p>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+                    Standard Nightly
+                  </p>
                   <p className="text-2xl font-black text-emerald-800 mt-1">
                     {formatMoney(airbnbRates.nightlyRate)}
                     <span className="text-xs font-medium text-stone-500"> / night</span>
@@ -401,7 +500,9 @@ export function PublicStayPage() {
 
                 {airbnbRates.weekendRate ? (
                   <div className="rounded-xl border border-stone-100 bg-stone-50 p-4">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">Weekend Rate</p>
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+                      Weekend Rate
+                    </p>
                     <p className="text-2xl font-black text-stone-900 mt-1">
                       {formatMoney(airbnbRates.weekendRate)}
                       <span className="text-xs font-medium text-stone-500"> / night</span>
@@ -412,7 +513,9 @@ export function PublicStayPage() {
 
                 {airbnbRates.cleaningFee > 0 ? (
                   <div className="rounded-xl border border-stone-100 bg-stone-50 p-4">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">Cleaning Fee</p>
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+                      Cleaning Fee
+                    </p>
                     <p className="text-2xl font-black text-stone-900 mt-1">
                       {formatMoney(airbnbRates.cleaningFee)}
                     </p>
@@ -422,7 +525,9 @@ export function PublicStayPage() {
 
                 {airbnbRates.securityDeposit ? (
                   <div className="rounded-xl border border-stone-100 bg-stone-50 p-4">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">Security Deposit</p>
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+                      Security Deposit
+                    </p>
                     <p className="text-2xl font-black text-stone-900 mt-1">
                       {formatMoney(airbnbRates.securityDeposit)}
                     </p>
@@ -438,7 +543,10 @@ export function PublicStayPage() {
                   </h3>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {availableUnits.map((unit) => {
-                      const unitRate = unit.nightlyPrice && unit.nightlyPrice > 0 ? unit.nightlyPrice : airbnbRates.nightlyRate
+                      const unitRate =
+                        unit.nightlyPrice && unit.nightlyPrice > 0
+                          ? unit.nightlyPrice
+                          : airbnbRates.nightlyRate
                       return (
                         <div
                           key={unit.id}
@@ -485,142 +593,81 @@ export function PublicStayPage() {
             </div>
           </section>
         ) : (
-          <section className="space-y-4">
-            <div>
-              <h2 className="text-xl font-bold text-stone-900">Room Types & Hourly Rates</h2>
-              <p className="text-xs text-stone-500 mt-0.5">
-                Instant short stays or full-day overnight reservations. Standard check-in {listing.checkInTime || '14:00'}.
-              </p>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-3">
-              {/* Standard AC */}
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm flex flex-col justify-between space-y-4">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-800 border border-blue-200">
-                      Air Conditioned
-                    </span>
-                    <span className="text-xs text-stone-500">1-2 Guests</span>
-                  </div>
-                  <h3 className="text-base font-bold text-stone-900 mt-2">Deluxe AC Room</h3>
-                  <p className="text-xs text-stone-500 mt-1">Comfortable air-conditioned room with private bath, desk, and TV.</p>
-
-                  <div className="mt-4 space-y-1.5 border-t border-stone-100 pt-3 text-xs">
-                    <div className="flex justify-between py-1 border-b border-stone-50">
-                      <span className="text-stone-500">1 Hour:</span>
-                      <span className="font-semibold text-stone-900">{formatMoney(rates.ac.oneHour)}</span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-stone-50">
-                      <span className="text-stone-500">2 Hours:</span>
-                      <span className="font-semibold text-stone-900">{formatMoney(rates.ac.twoHours)}</span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-stone-50">
-                      <span className="text-stone-500">3 Hours:</span>
-                      <span className="font-semibold text-stone-900">{formatMoney(rates.ac.threeHours)}</span>
-                    </div>
-                    <div className="flex justify-between pt-1 text-sm font-bold text-emerald-800">
-                      <span>Full Day / Night:</span>
-                      <span>{formatMoney(rates.ac.fullDay)}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleWhatsAppBooking('Deluxe AC Room')}
-                  className="w-full rounded-xl bg-stone-900 py-2.5 text-xs font-semibold text-white hover:bg-stone-800 transition"
-                >
-                  Inquire & Book
-                </button>
+          guesthouseCards.length > 0 && (
+            <section className="space-y-4">
+              <div>
+                <h2 className="text-xl font-bold text-stone-900">Room Types & Hourly Rates</h2>
+                <p className="text-xs text-stone-500 mt-0.5">
+                  Instant short stays or full-day overnight reservations. Standard check-in{' '}
+                  {listing.checkInTime || '14:00'}.
+                </p>
               </div>
 
-              {/* AC King / Suite */}
-              <div className="rounded-2xl border-2 border-amber-300 bg-white p-5 shadow-sm flex flex-col justify-between space-y-4 relative">
-                <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-950 shadow-sm">
-                  Most Popular
-                </div>
-                <div>
-                  <div className="flex items-center justify-between pt-1">
-                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800 border border-amber-200">
-                      Suite / King Size
-                    </span>
-                    <span className="text-xs text-stone-500">King Bed</span>
-                  </div>
-                  <h3 className="text-base font-bold text-stone-900 mt-2">Executive AC Suite</h3>
-                  <p className="text-xs text-stone-500 mt-1">Spacious king-size luxury room with high-powered cooling and lounge area.</p>
+              <div className={`grid gap-4 ${gridColsClass(guesthouseCards.length)}`}>
+                {guesthouseCards.map((card) => (
+                  <div
+                    key={card.key}
+                    className={`rounded-2xl bg-white p-5 shadow-sm flex flex-col justify-between space-y-4 relative ${
+                      card.featured && guesthouseCards.length > 1
+                        ? 'border-2 border-amber-300'
+                        : 'border border-stone-200'
+                    }`}
+                  >
+                    {card.featured && guesthouseCards.length > 1 && (
+                      <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-950 shadow-sm">
+                        Most Popular
+                      </div>
+                    )}
+                    <div>
+                      <div className="flex items-center justify-between pt-1">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${card.badgeClass}`}
+                        >
+                          {card.badge}
+                        </span>
+                        <span className="text-xs text-stone-500">{card.capacityLabel}</span>
+                      </div>
+                      <h3 className="text-base font-bold text-stone-900 mt-2">{card.title}</h3>
+                      <p className="text-xs text-stone-500 mt-1">{card.description}</p>
 
-                  <div className="mt-4 space-y-1.5 border-t border-stone-100 pt-3 text-xs">
-                    <div className="flex justify-between py-1 border-b border-stone-50">
-                      <span className="text-stone-500">1 Hour:</span>
-                      <span className="font-semibold text-stone-900">{formatMoney(rates.acKing.oneHour)}</span>
+                      <div className="mt-4 space-y-1.5 border-t border-stone-100 pt-3 text-xs">
+                        {card.tiers.map((tier) => (
+                          <div
+                            key={tier.hours}
+                            className="flex justify-between py-1 border-b border-stone-50"
+                          >
+                            <span className="text-stone-500">
+                              {tier.hours} {tier.hours === 1 ? 'Hour' : 'Hours'}
+                              {tier.label ? ` (${tier.label})` : ''}:
+                            </span>
+                            <span className="font-semibold text-stone-900">
+                              {formatMoney(tier.price)}
+                            </span>
+                          </div>
+                        ))}
+                        <div className="flex justify-between pt-1 text-sm font-bold text-emerald-800">
+                          <span>Full Day / Night:</span>
+                          <span>{formatMoney(card.band.fullDay)}</span>
+                        </div>
+                      </div>
                     </div>
-                    <div className="flex justify-between py-1 border-b border-stone-50">
-                      <span className="text-stone-500">2 Hours:</span>
-                      <span className="font-semibold text-stone-900">{formatMoney(rates.acKing.twoHours)}</span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-stone-50">
-                      <span className="text-stone-500">3 Hours:</span>
-                      <span className="font-semibold text-stone-900">{formatMoney(rates.acKing.threeHours)}</span>
-                    </div>
-                    <div className="flex justify-between pt-1 text-sm font-bold text-emerald-800">
-                      <span>Full Day / Night:</span>
-                      <span>{formatMoney(rates.acKing.fullDay)}</span>
-                    </div>
-                  </div>
-                </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleWhatsAppBooking('Executive AC Suite')}
-                  className="w-full rounded-xl bg-amber-900 py-2.5 text-xs font-semibold text-white hover:bg-amber-950 transition"
-                >
-                  Inquire & Book
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => handleWhatsAppBooking(card.title)}
+                      className={`w-full rounded-xl py-2.5 text-xs font-semibold text-white transition ${
+                        card.featured && guesthouseCards.length > 1
+                          ? 'bg-amber-900 hover:bg-amber-950'
+                          : 'bg-stone-900 hover:bg-stone-800'
+                      }`}
+                    >
+                      Inquire & Book
+                    </button>
+                  </div>
+                ))}
               </div>
-
-              {/* Non-AC Standard */}
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm flex flex-col justify-between space-y-4">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-stone-700">
-                      Fan Cooled
-                    </span>
-                    <span className="text-xs text-stone-500">Budget Friendly</span>
-                  </div>
-                  <h3 className="text-base font-bold text-stone-900 mt-2">Standard Non-AC</h3>
-                  <p className="text-xs text-stone-500 mt-1">Clean, airy room equipped with ceiling fan, private bathroom, and fresh linens.</p>
-
-                  <div className="mt-4 space-y-1.5 border-t border-stone-100 pt-3 text-xs">
-                    <div className="flex justify-between py-1 border-b border-stone-50">
-                      <span className="text-stone-500">1 Hour:</span>
-                      <span className="font-semibold text-stone-900">{formatMoney(rates.nonAc.oneHour)}</span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-stone-50">
-                      <span className="text-stone-500">2 Hours:</span>
-                      <span className="font-semibold text-stone-900">{formatMoney(rates.nonAc.twoHours)}</span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-stone-50">
-                      <span className="text-stone-500">3 Hours:</span>
-                      <span className="font-semibold text-stone-900">{formatMoney(rates.nonAc.threeHours)}</span>
-                    </div>
-                    <div className="flex justify-between pt-1 text-sm font-bold text-emerald-800">
-                      <span>Full Day / Night:</span>
-                      <span>{formatMoney(rates.nonAc.fullDay)}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleWhatsAppBooking('Standard Non-AC Room')}
-                  className="w-full rounded-xl bg-stone-900 py-2.5 text-xs font-semibold text-white hover:bg-stone-800 transition"
-                >
-                  Inquire & Book
-                </button>
-              </div>
-            </div>
-          </section>
+            </section>
+          )
         )}
 
         {/* Location & Contact Information */}
@@ -629,9 +676,11 @@ export function PublicStayPage() {
           <div className="grid gap-4 sm:grid-cols-2 text-sm">
             <div>
               <p className="text-xs text-stone-500 font-semibold uppercase">Address</p>
-              <p className="font-medium text-stone-800 mt-0.5">{listing.address || 'Contact front desk for directions'}</p>
+              <p className="font-medium text-stone-800 mt-0.5">
+                {listing.address || 'Contact front desk for directions'}
+              </p>
 
-              {(listing.latitude && listing.longitude) ? (
+              {listing.latitude && listing.longitude ? (
                 <a
                   href={`https://www.google.com/maps?q=${listing.latitude},${listing.longitude}`}
                   target="_blank"
@@ -650,8 +699,12 @@ export function PublicStayPage() {
 
             <div>
               <p className="text-xs text-stone-500 font-semibold uppercase">Front Desk Phone / WhatsApp</p>
-              <p className="font-medium text-stone-800 mt-0.5">{listing.phone || 'Available upon request'}</p>
-              <p className="text-xs text-stone-500 mt-1">Check-in: {listing.checkInTime || '14:00'} · Check-out: {listing.checkOutTime || '11:00'}</p>
+              <p className="font-medium text-stone-800 mt-0.5">
+                {listing.phone || 'Available upon request'}
+              </p>
+              <p className="text-xs text-stone-500 mt-1">
+                Check-in: {listing.checkInTime || '14:00'} · Check-out: {listing.checkOutTime || '11:00'}
+              </p>
             </div>
           </div>
         </section>

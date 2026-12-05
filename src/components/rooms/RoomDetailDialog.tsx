@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Button,
   Dialog,
@@ -16,7 +16,7 @@ import type { Room, RoomInput, RoomStatus } from '../../types'
 import { useRbac } from '../../context/RbacContext'
 import { useGuestplace } from '../../context/GuestplaceContext'
 import { StatusLabel } from '../ui/StatusLabel'
-import { formatRateSummary, roomHasAirConditioning } from '../../utils/pricing'
+import { formatPropertyRateSummary, roomHasAirConditioning } from '../../utils/pricing'
 import { hasRoomConflict } from '../../utils/bookings'
 import { addDaysISO, todayISO } from '../../utils/dates'
 import { RoomFormDialog } from './RoomFormDialog'
@@ -45,14 +45,26 @@ export function RoomDetailDialog({
   const { can } = useRbac()
   const { rooms, settings, bookings, updateRoomStatus, markRoomReady, getBookingForRoom, checkOut, updateRoom, deleteRoom } =
     useGuestplace()
-  const [newStatus, setNewStatus] = useState<RoomStatus>('available')
+  const [newStatus, setNewStatus] = useState<RoomStatus>(room?.status ?? 'available')
   const [editOpen, setEditOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false)
 
+  useEffect(() => {
+    if (room?.status) {
+      setNewStatus(room.status)
+    }
+  }, [room?.id, room?.status])
+
   if (!room) return null
+
+  const isAirbnb = settings.propertyType === 'airbnb'
+  const isNightlyModel =
+    settings.propertyType === 'airbnb' ||
+    settings.propertyType === 'hotel' ||
+    settings.propertyType === 'resort'
 
   const activeBooking = getBookingForRoom(room.id)
   const showCheckOut = activeBooking?.status === 'checked_in' && can('bookings.checkout')
@@ -126,7 +138,7 @@ export function RoomDetailDialog({
     <>
       <Dialog open={open && !editOpen} onClose={onClose} fullScreen={fullScreen} maxWidth="xs" fullWidth>
         <DialogTitle sx={{ fontWeight: 600, fontSize: { xs: '1.125rem', sm: '1.25rem' }, pb: 0 }}>
-          Room {room.number}
+          {isAirbnb ? `Unit ${room.number}` : `Room ${room.number}`}
         </DialogTitle>
         <DialogContent className="flex flex-col gap-5 pt-4">
           <StatusLabel status={room.status} />
@@ -146,15 +158,24 @@ export function RoomDetailDialog({
             </div>
             <div className="col-span-2">
               <dt className="text-[var(--color-muted)]">
-                Rates ({roomHasAirConditioning(room) ? 'Air conditioned' : 'Non-AC'})
+                {isNightlyModel
+                  ? 'Nightly rate'
+                  : `Rates (${roomHasAirConditioning(room) ? 'Air conditioned' : 'Non-AC'})`}
               </dt>
               <dd className="mt-1 space-y-0.5 font-medium">
                 <p className="text-sm text-[var(--color-ink)]">
-                  {formatRateSummary(settings.rates, room)}
+                  {formatPropertyRateSummary(settings, room)}
                 </p>
               </dd>
             </div>
           </dl>
+
+          {room.conditionNotes && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
+              <span className="font-semibold">Room note: </span>
+              <span>{room.conditionNotes}</span>
+            </div>
+          )}
 
           {room.amenities.length > 0 && (
             <p className="text-sm text-[var(--color-muted)]">
@@ -269,6 +290,7 @@ export function RoomDetailDialog({
         onSubmit={handleEdit}
         initial={room}
         existingNumbers={rooms.map((r) => r.number)}
+        propertyType={settings.propertyType}
       />
 
       <Dialog open={confirmDelete} onClose={() => setConfirmDelete(false)} maxWidth="xs" fullWidth>

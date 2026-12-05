@@ -252,6 +252,11 @@ service cloud.firestore {
       allow write: if canAccessProperty(propertyId) && (canWriteProperty() || isOrgAdminOfProperty(propertyId));
     }
 
+    match /properties/{propertyId}/waitlist/{document=**} {
+      allow read: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('bookings.view'));
+      allow write: if canAccessProperty(propertyId) && (canWriteProperty() || isOrgAdminOfProperty(propertyId));
+    }
+
     match /properties/{propertyId}/communications/{document=**} {
       allow read: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('guests.view'));
       allow create: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('bookings.create'));
