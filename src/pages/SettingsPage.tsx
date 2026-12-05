@@ -6,6 +6,8 @@ import { Panel } from '../components/ui/Panel'
 import { useRbac } from '../context/RbacContext'
 import { useGuestplace } from '../context/GuestplaceContext'
 import type {
+  CustomHotelTier,
+  CustomRateCategory,
   HourlyRateTier,
   PropertyCategory,
   PropertyRates,
@@ -17,6 +19,7 @@ import { SuggestionQRPanel } from '../components/settings/SuggestionQRPanel'
 import { ThemeSelector } from '../components/settings/ThemeSelector'
 import { useAuth } from '../context/AuthContext'
 import { useTenant } from '../context/TenantContext'
+import { applySettingsToBranches, type BranchSyncSections } from '../lib/firestore'
 import { formatMoney } from '../utils/currency'
 import { getExtraHourRate, getHourlyTiers, syncBandWithTiers } from '../utils/pricing'
 import { applyThemeToDocument } from '../utils/theme'
@@ -42,6 +45,7 @@ function RateBandFields({
   slotHint,
   band,
   onChange,
+  onRemove,
   disabled,
 }: {
   defaultTitle: string
@@ -49,6 +53,7 @@ function RateBandFields({
   slotHint: string
   band: RoomRateBand
   onChange: (band: RoomRateBand) => void
+  onRemove?: () => void
   disabled: boolean
 }) {
   const tiers = getHourlyTiers(band)
@@ -135,16 +140,27 @@ function RateBandFields({
           )}
         </div>
 
-        <label className="inline-flex items-center gap-2 text-xs font-medium text-[var(--color-ink)] shrink-0 cursor-pointer select-none pt-1">
-          <input
-            type="checkbox"
-            checked={isEnabled}
-            disabled={disabled}
-            onChange={(e) => onChange({ ...band, enabled: e.target.checked })}
-            className="h-4 w-4 rounded accent-[var(--color-accent)]"
-          />
-          <span>Offered at this branch</span>
-        </label>
+        <div className="flex items-center gap-3 shrink-0 pt-1">
+          <label className="inline-flex items-center gap-2 text-xs font-medium text-[var(--color-ink)] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={isEnabled}
+              disabled={disabled}
+              onChange={(e) => onChange({ ...band, enabled: e.target.checked })}
+              className="h-4 w-4 rounded accent-[var(--color-accent)]"
+            />
+            <span>Offered at this branch</span>
+          </label>
+          {onRemove && !disabled && (
+            <button
+              type="button"
+              onClick={onRemove}
+              className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 transition"
+            >
+              Remove
+            </button>
+          )}
+        </div>
       </div>
 
       {isEnabled && (
@@ -296,22 +312,41 @@ function RateBandFields({
 export function SettingsPage() {
   const { can } = useRbac()
   const { profile } = useAuth()
-  const { currentProperty, currentPropertyId, organization, isOrgAdmin, isSuperAdmin } = useTenant()
+  const { currentProperty, currentPropertyId, properties, organization, isOrgAdmin, isSuperAdmin } = useTenant()
   const { settings, updateSettings } = useGuestplace()
   const canEdit = can('rooms.update') || isSuperAdmin || isOrgAdmin
   const canChangeModel = isOrgAdmin || isSuperAdmin
 
+  const otherBranches = properties.filter((p) => p.id !== currentPropertyId)
+  const canSyncToOtherBranches = canEdit && canChangeModel && otherBranches.length > 0
+
   const [form, setForm] = useState<PropertySettings>(settings)
-  const [saved, setSaved] = useState(false)
+  const [savedMessage, setSavedMessage] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pendingCategorySwitch, setPendingCategorySwitch] = useState<PropertyCategory | null>(null)
+
+  const [applyToOthers, setApplyToOthers] = useState(false)
+  const [selectedBranchIds, setSelectedBranchIds] = useState<string[]>([])
+  const [syncSections, setSyncSections] = useState<BranchSyncSections>({
+    rates: true,
+    schedule: true,
+    theme: true,
+    operatingModel: false,
+  })
 
   const { hash } = useLocation()
 
   useEffect(() => {
     setForm(settings)
   }, [settings])
+
+  // Keep selectedBranchIds valid when switching branches
+  useEffect(() => {
+    setApplyToOthers(false)
+    setSelectedBranchIds(otherBranches.map((b) => b.id))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentPropertyId])
 
   useEffect(() => {
     if (!hash) return
@@ -326,15 +361,48 @@ export function SettingsPage() {
     setForm((f) => ({ ...f, rates }))
   }
 
+  const hasAnySectionSelected =
+    syncSections.rates || syncSections.schedule || syncSections.theme || syncSections.operatingModel
+  const validTargetBranchIds = selectedBranchIds.filter((id) =>
+    otherBranches.some((b) => b.id === id),
+  )
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!canEdit) return
     setSaving(true)
     setError(null)
-    setSaved(false)
+    setSavedMessage(null)
+
+    const nextSettings: PropertySettings = {
+      ...form,
+      ratesConfigured: true,
+      showPublicRates: form.showPublicRates ?? Boolean(form.ratesConfigured),
+    }
+
     try {
-      await updateSettings({ ...form, ratesConfigured: true })
-      setSaved(true)
+      await updateSettings(nextSettings)
+
+      if (
+        canSyncToOtherBranches &&
+        applyToOthers &&
+        validTargetBranchIds.length > 0 &&
+        hasAnySectionSelected
+      ) {
+        const res = await applySettingsToBranches(validTargetBranchIds, nextSettings, syncSections)
+        if (res.failed.length > 0) {
+          setError(
+            `Saved for this branch and ${res.updated} other ${res.updated === 1 ? 'branch' : 'branches'}, but ${res.failed.length} failed to update.`,
+          )
+        } else {
+          setSavedMessage(
+            `Settings saved and applied to ${res.updated} other ${res.updated === 1 ? 'branch' : 'branches'}.`,
+          )
+        }
+        setApplyToOthers(false)
+      } else {
+        setSavedMessage('Settings saved.')
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save settings')
     } finally {
@@ -566,13 +634,71 @@ export function SettingsPage() {
 
           {/* Category-Specific Rates Configuration */}
           <div id="rates" className="scroll-mt-6 space-y-4">
-          {!form.ratesConfigured && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-900">
-              <strong>Starter rates not yet published:</strong> Your Public Guest Page currently
-              hides prices until you review/customize your rates below and click{' '}
-              <strong>Save settings</strong>.
-            </div>
-          )}
+          {(() => {
+            const showPublic = form.showPublicRates ?? Boolean(form.ratesConfigured)
+            return (
+              <div className="rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)] p-4 space-y-3">
+                <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-sm font-semibold text-[var(--color-ink)]">
+                      Public Guest Page Rate Visibility
+                    </p>
+                    <p className="text-xs text-[var(--color-muted)]">
+                      Choose whether guests visiting your public link see your prices or an
+                      “Available on Request” inquiry card.
+                    </p>
+                  </div>
+                  <span
+                    className={`w-fit shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold border ${
+                      showPublic
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                        : 'bg-amber-50 text-amber-900 border-amber-200'
+                    }`}
+                  >
+                    {showPublic ? 'Rates visible publicly' : 'Hidden · Available on Request'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    disabled={!canEdit}
+                    onClick={() => setForm((f) => ({ ...f, showPublicRates: true }))}
+                    className={`rounded-xl border px-3.5 py-2.5 text-left transition disabled:opacity-60 ${
+                      showPublic
+                        ? 'border-[var(--color-accent)] bg-white ring-1 ring-[var(--color-accent)] shadow-xs'
+                        : 'border-[var(--color-line)] bg-white/60 hover:bg-white'
+                    }`}
+                  >
+                    <p className="text-xs font-semibold text-[var(--color-ink)]">
+                      Show rates publicly
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[var(--color-muted)]">
+                      Display your configured room categories &amp; prices on your public page.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!canEdit}
+                    onClick={() => setForm((f) => ({ ...f, showPublicRates: false }))}
+                    className={`rounded-xl border px-3.5 py-2.5 text-left transition disabled:opacity-60 ${
+                      !showPublic
+                        ? 'border-[var(--color-accent)] bg-white ring-1 ring-[var(--color-accent)] shadow-xs'
+                        : 'border-[var(--color-line)] bg-white/60 hover:bg-white'
+                    }`}
+                  >
+                    <p className="text-xs font-semibold text-[var(--color-ink)]">
+                      Keep rates private (“Available on Request”)
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[var(--color-muted)]">
+                      Hide prices publicly and ask guests to WhatsApp or call the front desk.
+                    </p>
+                  </button>
+                </div>
+              </div>
+            )
+          })()}
           {form.propertyType === 'airbnb' ? (
             <div className="space-y-4 pt-2 border-t border-[var(--color-line)]">
               <div>
@@ -835,14 +961,143 @@ export function SettingsPage() {
                     </div>
                   )
                 })}
+
+                {(form.hotelRates?.custom ?? []).map((customTier) => {
+                  const enabled = customTier.enabled !== false
+                  const updateCustomTier = (patch: Partial<CustomHotelTier>) =>
+                    setForm((f) => ({
+                      ...f,
+                      hotelRates: {
+                        ...(f.hotelRates ?? DEFAULT_HOTEL_RATES),
+                        custom: (f.hotelRates?.custom ?? []).map((c) =>
+                          c.id === customTier.id ? { ...c, ...patch } : c,
+                        ),
+                      },
+                    }))
+                  const removeCustomTier = () =>
+                    setForm((f) => ({
+                      ...f,
+                      hotelRates: {
+                        ...(f.hotelRates ?? DEFAULT_HOTEL_RATES),
+                        custom: (f.hotelRates?.custom ?? []).filter((c) => c.id !== customTier.id),
+                      },
+                    }))
+
+                  return (
+                    <div
+                      key={customTier.id}
+                      className={`flex flex-col gap-2.5 text-sm rounded-xl border border-[var(--color-line)] p-4 transition ${
+                        enabled ? 'bg-[var(--color-cream)]' : 'bg-[var(--color-cream)]/40 opacity-75'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-accent)]">
+                          Custom tier
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--color-ink)] cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={enabled}
+                              disabled={!canEdit}
+                              onChange={(e) => updateCustomTier({ enabled: e.target.checked })}
+                              className="h-3.5 w-3.5 rounded accent-[var(--color-accent)]"
+                            />
+                            <span>Offered</span>
+                          </label>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={removeCustomTier}
+                              title="Remove custom tier"
+                              className="rounded px-1.5 py-0.5 text-xs text-rose-700 hover:bg-rose-50"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <input
+                        type="text"
+                        value={customTier.name}
+                        disabled={!canEdit || !enabled}
+                        placeholder="e.g. Family Suite"
+                        onChange={(e) => updateCustomTier({ name: e.target.value })}
+                        className="w-full rounded-lg border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-xs font-semibold text-[var(--color-ink)] disabled:opacity-60"
+                      />
+
+                      {enabled && (
+                        <>
+                          <div className="flex items-center gap-1">
+                            <span className="text-[var(--color-muted)]">₵</span>
+                            <input
+                              type="number"
+                              min={0}
+                              value={customTier.nightlyRate}
+                              disabled={!canEdit}
+                              onChange={(e) =>
+                                updateCustomTier({ nightlyRate: Math.max(0, Number(e.target.value)) })
+                              }
+                              className="w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 disabled:opacity-60"
+                            />
+                            <span className="text-xs text-[var(--color-muted)] shrink-0">/night</span>
+                          </div>
+
+                          <input
+                            type="text"
+                            value={customTier.description ?? ''}
+                            disabled={!canEdit}
+                            placeholder="Short description for guests"
+                            onChange={(e) => updateCustomTier({ description: e.target.value })}
+                            className="w-full rounded-lg border border-[var(--color-line)] bg-white/80 px-2.5 py-1.5 text-[11px] text-[var(--color-ink)] placeholder:text-[var(--color-muted)]/70 disabled:opacity-60"
+                          />
+                          <span className="text-xs text-[var(--color-muted)]">
+                            {formatMoney(customTier.nightlyRate)} / night
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
+
+              {canEdit && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const newTier: CustomHotelTier = {
+                        id: `tier_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+                        name: 'VIP / Family Room',
+                        nightlyRate: form.hotelRates?.deluxeNightly ?? DEFAULT_HOTEL_RATES.deluxeNightly,
+                        description: '',
+                        enabled: true,
+                      }
+                      setForm((f) => ({
+                        ...f,
+                        hotelRates: {
+                          ...(f.hotelRates ?? DEFAULT_HOTEL_RATES),
+                          custom: [...(f.hotelRates?.custom ?? []), newTier],
+                        },
+                      }))
+                    }}
+                    className="rounded-xl border border-dashed border-[var(--color-accent)] bg-white px-4 py-2 text-xs font-semibold text-[var(--color-accent)] hover:bg-[var(--color-accent-soft)] transition"
+                  >
+                    + Add custom room tier
+                  </button>
+                  <span className="text-[11px] text-[var(--color-muted)]">
+                    Assign custom tiers to individual rooms under Rooms → Add/Edit Room.
+                  </span>
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-4 pt-2 border-t border-[var(--color-line)]">
               <div>
                 <h2 className="text-sm font-semibold text-[var(--color-ink)]">Guest House Hourly & Daily Rates (₵)</h2>
                 <p className="text-xs text-[var(--color-muted)] mt-0.5">
-                  Rename any room category, customize short-stay hour tiers, or turn off categories this branch does not offer.
+                  Rename any room category, customize short-stay hour tiers, turn off unused categories, or add extra custom categories.
                 </p>
               </div>
               <RateBandFields
@@ -869,26 +1124,234 @@ export function SettingsPage() {
                 disabled={!canEdit}
                 onChange={(nonAc) => updateRates({ ...form.rates, nonAc })}
               />
+
+              {(form.rates.custom ?? []).map((customBand) => (
+                <RateBandFields
+                  key={customBand.id}
+                  slotHint="Custom Room Category"
+                  defaultTitle={customBand.name || 'Custom Category'}
+                  defaultDescription="Add a short description for guests."
+                  band={customBand}
+                  disabled={!canEdit}
+                  onChange={(updated) => {
+                    const nextCustom: CustomRateCategory[] = (form.rates.custom ?? []).map((c) =>
+                      c.id === customBand.id
+                        ? { ...c, ...updated, id: customBand.id, name: updated.name ?? c.name }
+                        : c,
+                    )
+                    updateRates({ ...form.rates, custom: nextCustom })
+                  }}
+                  onRemove={() => {
+                    const nextCustom = (form.rates.custom ?? []).filter(
+                      (c) => c.id !== customBand.id,
+                    )
+                    updateRates({ ...form.rates, custom: nextCustom })
+                  }}
+                />
+              ))}
+
+              {canEdit && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const newCategory: CustomRateCategory = {
+                        id: `cat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+                        name: 'VIP Room',
+                        description: '',
+                        enabled: true,
+                        fullDay: form.rates.acKing.fullDay || 350,
+                        oneHour: form.rates.acKing.oneHour || 100,
+                        twoHours: form.rates.acKing.twoHours || 180,
+                        threeHours: form.rates.acKing.threeHours || 250,
+                        extraHourRate: form.rates.acKing.extraHourRate ?? 50,
+                        hourlyTiers: getHourlyTiers(form.rates.acKing),
+                      }
+                      updateRates({
+                        ...form.rates,
+                        custom: [...(form.rates.custom ?? []), newCategory],
+                      })
+                    }}
+                    className="rounded-xl border border-dashed border-[var(--color-accent)] bg-white px-4 py-2 text-xs font-semibold text-[var(--color-accent)] hover:bg-[var(--color-accent-soft)] transition"
+                  >
+                    + Add custom room category
+                  </button>
+                  <span className="text-[11px] text-[var(--color-muted)]">
+                    Assign custom categories to specific rooms when adding or editing rooms.
+                  </span>
+                </div>
+              )}
             </div>
           )}
           </div>
 
+          {/* Multi-Branch Sync Controls (Org Admins / Super Admins with 2+ branches) */}
+          {canSyncToOtherBranches && (
+            <div className="rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)]/80 p-4 space-y-3">
+              <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={applyToOthers}
+                  onChange={(e) => {
+                    const checked = e.target.checked
+                    setApplyToOthers(checked)
+                    if (checked && selectedBranchIds.length === 0) {
+                      setSelectedBranchIds(otherBranches.map((b) => b.id))
+                    }
+                  }}
+                  className="mt-0.5 h-4 w-4 rounded accent-[var(--color-accent)]"
+                />
+                <div>
+                  <span className="text-sm font-semibold text-[var(--color-ink)]">
+                    Also apply changes to other branches ({otherBranches.length})
+                  </span>
+                  <p className="text-xs text-[var(--color-muted)] mt-0.5">
+                    Copy selected settings below to other branches in your organization. Each
+                    branch’s own name, address, phone, and Wi-Fi password always stay untouched.
+                  </p>
+                </div>
+              </label>
+
+              {applyToOthers && (
+                <div className="space-y-4 border-t border-[var(--color-line)] pt-3">
+                  {/* What to copy */}
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">
+                      Settings to copy
+                    </p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {(
+                        [
+                          {
+                            key: 'rates' as const,
+                            label: 'Room rates, categories & public visibility',
+                          },
+                          {
+                            key: 'schedule' as const,
+                            label: 'Check-in & check-out times',
+                          },
+                          {
+                            key: 'theme' as const,
+                            label: 'Brand theme & accent color',
+                          },
+                          {
+                            key: 'operatingModel' as const,
+                            label: 'Operating model (Hotel / Guest House / Airbnb / Resort)',
+                          },
+                        ]
+                      ).map((item) => (
+                        <label
+                          key={item.key}
+                          className="flex items-center gap-2 rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-xs text-[var(--color-ink)] cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={syncSections[item.key]}
+                            onChange={(e) =>
+                              setSyncSections((prev) => ({
+                                ...prev,
+                                [item.key]: e.target.checked,
+                              }))
+                            }
+                            className="h-3.5 w-3.5 rounded accent-[var(--color-accent)]"
+                          />
+                          <span>{item.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Which branches */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">
+                        Target branches ({validTargetBranchIds.length} of {otherBranches.length} selected)
+                      </p>
+                      <div className="flex items-center gap-2 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBranchIds(otherBranches.map((b) => b.id))}
+                          className="font-medium text-[var(--color-accent)] hover:underline"
+                        >
+                          Select all
+                        </button>
+                        <span className="text-[var(--color-line)]">|</span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBranchIds([])}
+                          className="text-[var(--color-muted)] hover:text-[var(--color-ink)]"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {otherBranches.map((branch) => {
+                        const checked = validTargetBranchIds.includes(branch.id)
+                        return (
+                          <label
+                            key={branch.id}
+                            className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer transition ${
+                              checked
+                                ? 'border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
+                                : 'border-[var(--color-line)] bg-white text-[var(--color-muted)]'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setSelectedBranchIds((prev) => [...prev, branch.id])
+                                } else {
+                                  setSelectedBranchIds((prev) =>
+                                    prev.filter((id) => id !== branch.id),
+                                  )
+                                }
+                              }}
+                              className="h-3.5 w-3.5 rounded accent-[var(--color-accent)]"
+                            />
+                            <span>{branch.name}</span>
+                            {branch.code && (
+                              <span className="font-mono text-[10px] opacity-75">
+                                {branch.code}
+                              </span>
+                            )}
+                          </label>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {error && (
             <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>
           )}
-          {saved && (
+          {savedMessage && (
             <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-              Settings saved.
+              {savedMessage}
             </p>
           )}
 
           {canEdit ? (
             <button
               type="submit"
-              disabled={saving}
+              disabled={
+                saving ||
+                (applyToOthers &&
+                  (validTargetBranchIds.length === 0 || !hasAnySectionSelected))
+              }
               className="rounded-lg bg-[var(--color-accent)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
             >
-              {saving ? 'Saving…' : 'Save settings'}
+              {saving
+                ? 'Saving…'
+                : applyToOthers && validTargetBranchIds.length > 0
+                  ? `Save & apply to ${validTargetBranchIds.length} other ${validTargetBranchIds.length === 1 ? 'branch' : 'branches'}`
+                  : 'Save settings'}
             </button>
           ) : (
             <p className="text-sm text-[var(--color-muted)]">

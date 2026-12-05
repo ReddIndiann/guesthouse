@@ -15,6 +15,8 @@ import {
 } from '@mui/material'
 import type { HotelRoomTier, PropertyCategory, Room, RoomInput, RoomType } from '../../types'
 import { ROOM_TYPES } from '../../types'
+import { useGuestplace } from '../../context/GuestplaceContext'
+import { formatMoney } from '../../utils/currency'
 
 interface RoomFormDialogProps {
   open: boolean
@@ -45,6 +47,7 @@ const emptyForm: RoomInput = {
   capacity: 2,
   amenities: [],
   rateTier: 'standard',
+  rateCategoryId: undefined,
   conditionNotes: '',
   doorCode: '',
   nightlyPrice: undefined,
@@ -65,8 +68,15 @@ export function RoomFormDialog({
   existingNumbers = [],
   propertyType = 'guesthouse',
 }: RoomFormDialogProps) {
+  const { settings } = useGuestplace()
   const isAirbnb = propertyType === 'airbnb'
   const isHotelOrResort = propertyType === 'hotel' || propertyType === 'resort'
+  const customGuesthouseCategories = (settings.rates.custom ?? []).filter(
+    (c) => c.enabled !== false,
+  )
+  const customHotelTiers = (settings.hotelRates?.custom ?? []).filter(
+    (c) => c.enabled !== false,
+  )
   const theme = useTheme()
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'))
   const isEdit = !!initial
@@ -91,6 +101,7 @@ export function RoomFormDialog({
         capacity: initial.capacity,
         amenities: initial.amenities,
         rateTier: initial.rateTier ?? (initial.type === 'suite' ? 'suite' : 'standard'),
+        rateCategoryId: initial.rateCategoryId,
         conditionNotes: initial.conditionNotes ?? '',
         doorCode: initial.doorCode ?? '',
         nightlyPrice: initial.nightlyPrice,
@@ -170,7 +181,8 @@ export function RoomFormDialog({
         floor: parsedFloor,
         capacity: parsedCapacity,
         amenities,
-        rateTier: isHotelOrResort ? (form.rateTier ?? 'standard') : undefined,
+        rateTier: isHotelOrResort && !form.rateCategoryId ? (form.rateTier ?? 'standard') : undefined,
+        rateCategoryId: form.rateCategoryId || undefined,
         conditionNotes: form.conditionNotes?.trim() || undefined,
         nightlyPrice: parsedCustomRate,
       })
@@ -277,20 +289,55 @@ export function RoomFormDialog({
             <InputLabel>Rate tier</InputLabel>
             <Select
               label="Rate tier"
-              value={form.rateTier ?? 'standard'}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, rateTier: e.target.value as HotelRoomTier }))
-              }
+              value={form.rateCategoryId ? `custom:${form.rateCategoryId}` : (form.rateTier ?? 'standard')}
+              onChange={(e) => {
+                const val = String(e.target.value)
+                if (val.startsWith('custom:')) {
+                  setForm((f) => ({ ...f, rateCategoryId: val.slice(7), rateTier: undefined }))
+                } else {
+                  setForm((f) => ({ ...f, rateCategoryId: undefined, rateTier: val as HotelRoomTier }))
+                }
+              }}
             >
               <MenuItem value="standard">
-                {propertyType === 'resort' ? 'Standard Chalet / Room' : 'Standard Room'}
+                {settings.hotelRates?.standard?.name?.trim() ||
+                  (propertyType === 'resort' ? 'Standard Chalet / Room' : 'Standard Room')}
               </MenuItem>
               <MenuItem value="deluxe">
-                {propertyType === 'resort' ? 'Deluxe Villa / Oceanfront' : 'Deluxe Room'}
+                {settings.hotelRates?.deluxe?.name?.trim() ||
+                  (propertyType === 'resort' ? 'Deluxe Villa / Oceanfront' : 'Deluxe Room')}
               </MenuItem>
               <MenuItem value="suite">
-                {propertyType === 'resort' ? 'Executive Suite / Presidential Villa' : 'Executive Suite'}
+                {settings.hotelRates?.suite?.name?.trim() ||
+                  (propertyType === 'resort'
+                    ? 'Executive Suite / Presidential Villa'
+                    : 'Executive Suite')}
               </MenuItem>
+              {customHotelTiers.map((tier) => (
+                <MenuItem key={tier.id} value={`custom:${tier.id}`}>
+                  {tier.name} ({formatMoney(tier.nightlyRate)}/night)
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        )}
+
+        {!isAirbnb && !isHotelOrResort && customGuesthouseCategories.length > 0 && (
+          <FormControl fullWidth size="small">
+            <InputLabel>Pricing category</InputLabel>
+            <Select
+              label="Pricing category"
+              value={form.rateCategoryId ?? ''}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, rateCategoryId: String(e.target.value) || undefined }))
+              }
+            >
+              <MenuItem value="">Default (based on AC / Suite)</MenuItem>
+              {customGuesthouseCategories.map((cat) => (
+                <MenuItem key={cat.id} value={cat.id}>
+                  {cat.name} ({formatMoney(cat.fullDay)}/day)
+                </MenuItem>
+              ))}
             </Select>
           </FormControl>
         )}

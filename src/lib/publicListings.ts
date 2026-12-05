@@ -79,6 +79,10 @@ export function extractPropertyAmenities(rooms: Room[]): string[] {
 export function computeRoomCategoriesPresent(rooms: Room[]): PublicRoomCategoriesPresent {
   const present: PublicRoomCategoriesPresent = { ...EMPTY_CATEGORIES_PRESENT }
   for (const room of rooms) {
+    if (room.rateCategoryId) {
+      // Room is explicitly assigned to a custom category rather than a built-in default
+      continue
+    }
     const hasAc = roomHasAirConditioning(room)
     if (hasAc && room.type === 'suite') {
       present.acKing = true
@@ -137,6 +141,10 @@ export async function syncPublicPropertyListing(
     payload.checkInTime = settings.checkInTime || DEFAULT_PROPERTY_SETTINGS.checkInTime
     payload.checkOutTime = settings.checkOutTime || DEFAULT_PROPERTY_SETTINGS.checkOutTime
     payload.ratesConfigured = Boolean(settings.ratesConfigured)
+    payload.showPublicRates =
+      settings.showPublicRates !== undefined
+        ? Boolean(settings.showPublicRates)
+        : Boolean(settings.ratesConfigured)
     payload.rates = mergePropertyRates(settings.rates)
     payload.hotelRates = { ...DEFAULT_HOTEL_RATES, ...settings.hotelRates }
     payload.airbnbRates = { ...DEFAULT_AIRBNB_RATES, ...settings.airbnbRates }
@@ -188,6 +196,10 @@ export async function loadPublicPropertyListing(
     checkInTime: raw.checkInTime || DEFAULT_PROPERTY_SETTINGS.checkInTime,
     checkOutTime: raw.checkOutTime || DEFAULT_PROPERTY_SETTINGS.checkOutTime,
     ratesConfigured: Boolean(raw.ratesConfigured),
+    showPublicRates:
+      raw.showPublicRates !== undefined
+        ? Boolean(raw.showPublicRates)
+        : Boolean(raw.ratesConfigured),
     rates: mergePropertyRates(raw.rates),
     hotelRates: { ...DEFAULT_HOTEL_RATES, ...raw.hotelRates },
     airbnbRates: { ...DEFAULT_AIRBNB_RATES, ...raw.airbnbRates },

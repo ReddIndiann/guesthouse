@@ -107,6 +107,7 @@ export function mergePropertyRates(partial?: Partial<PropertyRates>): PropertyRa
     ac: { ...DEFAULT_PROPERTY_RATES.ac, ...partial?.ac },
     acKing: { ...DEFAULT_PROPERTY_RATES.acKing, ...partial?.acKing },
     nonAc: { ...DEFAULT_PROPERTY_RATES.nonAc, ...partial?.nonAc },
+    ...(Array.isArray(partial?.custom) ? { custom: partial.custom } : {}),
   }
 }
 
@@ -115,7 +116,14 @@ export function roomHasAirConditioning(room: Pick<Room, 'hasAirConditioning' | '
   return room.amenities.some((a) => /\bac\b/i.test(a))
 }
 
-export function getRateBand(rates: PropertyRates, room: Pick<Room, 'hasAirConditioning' | 'amenities' | 'type'>) {
+export function getRateBand(
+  rates: PropertyRates,
+  room: Pick<Room, 'hasAirConditioning' | 'amenities' | 'type' | 'rateCategoryId'>,
+): RoomRateBand {
+  if (room.rateCategoryId && Array.isArray(rates.custom)) {
+    const customBand = rates.custom.find((c) => c.id === room.rateCategoryId)
+    if (customBand) return customBand
+  }
   if (room.type === 'suite' && roomHasAirConditioning(room)) {
     return rates.acKing || rates.ac
   }
@@ -124,7 +132,7 @@ export function getRateBand(rates: PropertyRates, room: Pick<Room, 'hasAirCondit
 
 export function calculateBookingTotal(
   rates: PropertyRates,
-  room: Pick<Room, 'hasAirConditioning' | 'amenities' | 'type' | 'nightlyPrice' | 'rateTier'>,
+  room: Pick<Room, 'hasAirConditioning' | 'amenities' | 'type' | 'nightlyPrice' | 'rateTier' | 'rateCategoryId'>,
   rateType: BookingRateType,
   options?: {
     hours?: number
@@ -146,13 +154,20 @@ export function calculateBookingTotal(
       nightly = options.propertySettings.airbnbRates?.nightlyRate ?? DEFAULT_AIRBNB_RATES.nightlyRate
     } else if (!nightly && (options?.propertySettings?.propertyType === 'hotel' || options?.propertySettings?.propertyType === 'resort')) {
       const hotelRates = { ...DEFAULT_HOTEL_RATES, ...options.propertySettings.hotelRates }
-      const tier = resolveHotelTier(room)
-      if (tier === 'suite') {
-        nightly = hotelRates.suiteNightly
-      } else if (tier === 'deluxe') {
-        nightly = hotelRates.deluxeNightly
+      const customTier = room.rateCategoryId
+        ? hotelRates.custom?.find((c) => c.id === room.rateCategoryId)
+        : undefined
+      if (customTier) {
+        nightly = customTier.nightlyRate
       } else {
-        nightly = hotelRates.standardNightly
+        const tier = resolveHotelTier(room)
+        if (tier === 'suite') {
+          nightly = hotelRates.suiteNightly
+        } else if (tier === 'deluxe') {
+          nightly = hotelRates.deluxeNightly
+        } else {
+          nightly = hotelRates.standardNightly
+        }
       }
     }
     if (!nightly) {
@@ -189,12 +204,19 @@ export function calculateBookingTotal(
 
 export function formatRateSummary(
   rates: PropertyRates,
-  room: Pick<Room, 'hasAirConditioning' | 'amenities' | 'type' | 'nightlyPrice'>,
+  room: Pick<Room, 'hasAirConditioning' | 'amenities' | 'type' | 'nightlyPrice' | 'rateCategoryId'>,
 ): string {
-  const band = getRateBand(rates, room)
+  const customBand =
+    room.rateCategoryId && Array.isArray(rates.custom)
+      ? rates.custom.find((c) => c.id === room.rateCategoryId)
+      : undefined
+  const band = customBand ?? getRateBand(rates, room)
   const tiers = getHourlyTiers(band)
   const isAcKing = room.type === 'suite' && roomHasAirConditioning(room)
-  const label = isAcKing ? 'AC King' : roomHasAirConditioning(room) ? 'AC' : 'Non-AC'
+  const label =
+    customBand?.name?.trim() ||
+    band.name?.trim() ||
+    (isAcKing ? 'AC King' : roomHasAirConditioning(room) ? 'AC' : 'Non-AC')
   const daily = room.nightlyPrice && room.nightlyPrice > 0 ? room.nightlyPrice : band.fullDay
   const dailyText = room.nightlyPrice && room.nightlyPrice > 0 ? `${formatMoney(daily)}/day (Custom)` : `${formatMoney(daily)}/day`
   const shortest = tiers[0]
@@ -205,7 +227,7 @@ export function formatRateSummary(
 
 export function formatPropertyRateSummary(
   settings: PropertySettings,
-  room: Pick<Room, 'hasAirConditioning' | 'amenities' | 'type' | 'nightlyPrice' | 'rateTier'>,
+  room: Pick<Room, 'hasAirConditioning' | 'amenities' | 'type' | 'nightlyPrice' | 'rateTier' | 'rateCategoryId'>,
 ): string {
   const propertyType = settings.propertyType || 'guesthouse'
 
@@ -223,28 +245,28 @@ export function formatPropertyRateSummary(
 
   if (propertyType === 'hotel' || propertyType === 'resort') {
     const hotelRates = { ...DEFAULT_HOTEL_RATES, ...settings.hotelRates }
+    const customTier = room.rateCategoryId
+      ? hotelRates.custom?.find((c) => c.id === room.rateCategoryId)
+      : undefined
     const tier = resolveHotelTier(room)
-    const hasCustom = Boolean(room.nightlyPrice && room.nightlyPrice > 0)
-    const nightly = hasCustom
+    const hasCustomPrice = Boolean(room.nightlyPrice && room.nightlyPrice > 0)
+    const nightly = hasCustomPrice
       ? room.nightlyPrice!
+      : customTier
+        ? customTier.nightlyRate
+        : tier === 'suite'
+          ? hotelRates.suiteNightly
+          : tier === 'deluxe'
+            ? hotelRates.deluxeNightly
+            : hotelRates.standardNightly
+    const tierLabel = customTier
+      ? customTier.name
       : tier === 'suite'
-        ? hotelRates.suiteNightly
+        ? hotelRates.suite?.name?.trim() || (propertyType === 'resort' ? 'Luxury Suite' : 'Executive Suite')
         : tier === 'deluxe'
-          ? hotelRates.deluxeNightly
-          : hotelRates.standardNightly
-    const tierLabel =
-      tier === 'suite'
-        ? propertyType === 'resort'
-          ? 'Luxury Suite'
-          : 'Executive Suite'
-        : tier === 'deluxe'
-          ? propertyType === 'resort'
-            ? 'Deluxe Villa'
-            : 'Deluxe'
-          : propertyType === 'resort'
-            ? 'Chalet / Room'
-            : 'Standard'
-    return `${tierLabel}: ${formatMoney(nightly)}/night${hasCustom ? ' (Custom)' : ''}`
+          ? hotelRates.deluxe?.name?.trim() || (propertyType === 'resort' ? 'Deluxe Villa' : 'Deluxe')
+          : hotelRates.standard?.name?.trim() || (propertyType === 'resort' ? 'Chalet / Room' : 'Standard')
+    return `${tierLabel}: ${formatMoney(nightly)}/night${hasCustomPrice ? ' (Custom)' : ''}`
   }
 
   return formatRateSummary(settings.rates, room)

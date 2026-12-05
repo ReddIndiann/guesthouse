@@ -229,6 +229,81 @@ export function subscribeToPropertySettings(
   )
 }
 
+export interface BranchSyncSections {
+  rates: boolean
+  schedule: boolean
+  theme: boolean
+  operatingModel: boolean
+}
+
+export async function applySettingsToBranches(
+  targetPropertyIds: string[],
+  sourceSettings: PropertySettings,
+  sections: BranchSyncSections,
+): Promise<{ updated: number; failed: string[] }> {
+  let updated = 0
+  const failed: string[] = []
+
+  for (const targetId of targetPropertyIds) {
+    try {
+      const snap = await getDoc(propertyDoc(targetId))
+      const data = snap.exists() ? snap.data() : undefined
+      const existing = normalizePropertySettings(
+        data?.settings as Partial<PropertySettings> | undefined,
+      )
+
+      const nextSettings: PropertySettings = {
+        ...existing,
+        ...(sections.rates
+          ? {
+              rates: sourceSettings.rates,
+              hotelRates: sourceSettings.hotelRates,
+              airbnbRates: sourceSettings.airbnbRates,
+              ratesConfigured: true,
+              showPublicRates:
+                sourceSettings.showPublicRates ?? Boolean(sourceSettings.ratesConfigured),
+            }
+          : {}),
+        ...(sections.schedule
+          ? {
+              checkInTime: sourceSettings.checkInTime,
+              checkOutTime: sourceSettings.checkOutTime,
+              ...(sourceSettings.checkInInstructions !== undefined
+                ? { checkInInstructions: sourceSettings.checkInInstructions }
+                : {}),
+            }
+          : {}),
+        ...(sections.theme
+          ? {
+              colorThemeId: sourceSettings.colorThemeId,
+              accentColor: sourceSettings.accentColor,
+            }
+          : {}),
+        ...(sections.operatingModel
+          ? {
+              propertyType: sourceSettings.propertyType,
+            }
+          : {}),
+      }
+
+      await setDoc(propertyDoc(targetId), { settings: nextSettings }, { merge: true })
+      await syncPublicPropertyListing(targetId, {
+        name: (data?.name as string) || nextSettings.name,
+        code: data?.code as string | undefined,
+        address: (data?.address as string) || nextSettings.address,
+        phone: (data?.phone as string) || nextSettings.phone,
+        settings: nextSettings,
+      })
+      updated += 1
+    } catch (err) {
+      console.error(`Failed to apply settings to branch ${targetId}:`, err)
+      failed.push(targetId)
+    }
+  }
+
+  return { updated, failed }
+}
+
 export async function updatePropertySettings(
   propertyId: string,
   settings: PropertySettings,
@@ -395,6 +470,7 @@ export async function createRoomRecord(propertyId: string, input: RoomInput): Pr
     amenities: input.amenities,
     ...(input.unitCategory ? { unitCategory: input.unitCategory } : {}),
     ...(input.rateTier ? { rateTier: input.rateTier } : {}),
+    ...(input.rateCategoryId ? { rateCategoryId: input.rateCategoryId } : {}),
     ...(input.conditionNotes?.trim() ? { conditionNotes: input.conditionNotes.trim() } : {}),
     ...(input.doorCode?.trim() ? { doorCode: input.doorCode.trim() } : {}),
     ...(input.nightlyPrice !== undefined && input.nightlyPrice > 0
@@ -418,6 +494,7 @@ export async function updateRoomRecord(
     amenities: input.amenities,
     unitCategory: input.unitCategory ? input.unitCategory : deleteField(),
     rateTier: input.rateTier ? input.rateTier : deleteField(),
+    rateCategoryId: input.rateCategoryId ? input.rateCategoryId : deleteField(),
     conditionNotes: input.conditionNotes?.trim() ? input.conditionNotes.trim() : deleteField(),
     doorCode: input.doorCode?.trim() ? input.doorCode.trim() : deleteField(),
     nightlyPrice:

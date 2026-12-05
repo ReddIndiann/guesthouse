@@ -43,6 +43,7 @@ export interface PublicPropertyListing {
   checkInTime: string
   checkOutTime: string
   ratesConfigured: boolean
+  showPublicRates: boolean
   rates: PropertyRates
   hotelRates: HotelRates
   airbnbRates: AirbnbRates

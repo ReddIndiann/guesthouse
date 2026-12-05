@@ -74,7 +74,7 @@ export function PublicStayPage() {
   const isResort = propertyType === 'resort'
   const isHotelOrResort = isHotel || isResort
   const isAirbnb = propertyType === 'airbnb'
-  const ratesReady = listing.ratesConfigured
+  const ratesReady = listing.ratesConfigured && listing.showPublicRates
   const hasRoomsConfigured = listing.totalRoomCount > 0
   const present = listing.roomCategoriesPresent
 
@@ -84,8 +84,8 @@ export function PublicStayPage() {
   const availableCount = listing.availableRoomCount
   const availableUnits = listing.availableUnits
 
-  // Build visible Hotel / Resort cards (only enabled + present when rooms are configured)
-  const hotelCards = [
+  // Build visible Hotel / Resort cards (built-in tiers filtered by enabled + presence, plus all enabled custom tiers)
+  const builtInHotelCards = [
     {
       key: 'standard' as const,
       badge: isResort ? 'Chalet' : 'Standard',
@@ -139,8 +139,24 @@ export function PublicStayPage() {
     },
   ].filter((c) => c.enabled && (!hasRoomsConfigured || present[c.key]))
 
-  // Build visible Guest House cards (only enabled + present when rooms are configured)
-  const guesthouseCards = [
+  const customHotelCards = (hotelRates.custom ?? [])
+    .filter((c) => c.enabled !== false)
+    .map((c) => ({
+      key: c.id,
+      badge: 'Featured',
+      badgeClass: 'bg-emerald-50 text-emerald-800 border border-emerald-200',
+      capacityLabel: c.capacityLabel || 'Nightly Stay',
+      featured: false,
+      title: c.name.trim() || 'Custom Room',
+      description: c.description?.trim() || 'Contact front desk for room details and availability.',
+      price: c.nightlyRate,
+      enabled: true,
+    }))
+
+  const hotelCards = [...builtInHotelCards, ...customHotelCards]
+
+  // Build visible Guest House cards (built-in bands filtered by enabled + presence, plus all enabled custom categories)
+  const builtInGuesthouseCards = [
     {
       key: 'ac' as const,
       badge: 'Air Conditioned',
@@ -184,6 +200,23 @@ export function PublicStayPage() {
       enabled: rates.nonAc.enabled !== false,
     },
   ].filter((c) => c.enabled && (!hasRoomsConfigured || present[c.key]))
+
+  const customGuesthouseCards = (rates.custom ?? [])
+    .filter((c) => c.enabled !== false)
+    .map((c) => ({
+      key: c.id,
+      badge: 'Special Category',
+      badgeClass: 'bg-emerald-50 text-emerald-800 border border-emerald-200',
+      capacityLabel: c.capacityLabel || 'Short & Full Stay',
+      featured: false,
+      title: c.name.trim() || 'Custom Room',
+      description: c.description?.trim() || 'Contact front desk for room details and availability.',
+      band: c,
+      tiers: getHourlyTiers(c),
+      enabled: true,
+    }))
+
+  const guesthouseCards = [...builtInGuesthouseCards, ...customGuesthouseCards]
 
   // Hero starting-price calculations strictly from visible categories
   const lowestHotelRate =

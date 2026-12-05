@@ -35,10 +35,18 @@ export interface RoomRateBand {
   enabled?: boolean
 }
 
+export interface CustomRateCategory extends RoomRateBand {
+  id: string
+  name: string
+  capacityLabel?: string
+}
+
 export interface PropertyRates {
   ac: RoomRateBand
   acKing: RoomRateBand
   nonAc: RoomRateBand
+  /** Additional custom room categories beyond the 3 standard bands */
+  custom?: CustomRateCategory[]
 }
 
 export interface AirbnbRates {
@@ -54,6 +62,15 @@ export interface HotelTierMeta {
   enabled?: boolean
 }
 
+export interface CustomHotelTier {
+  id: string
+  name: string
+  nightlyRate: number
+  description?: string
+  enabled?: boolean
+  capacityLabel?: string
+}
+
 export interface HotelRates {
   standardNightly: number
   deluxeNightly: number
@@ -61,6 +78,8 @@ export interface HotelRates {
   standard?: HotelTierMeta
   deluxe?: HotelTierMeta
   suite?: HotelTierMeta
+  /** Additional custom hotel/resort tiers beyond Standard, Deluxe, Suite */
+  custom?: CustomHotelTier[]
 }
 
 export const DEFAULT_AIRBNB_RATES: AirbnbRates = {
@@ -98,6 +117,7 @@ export interface PropertySettings {
   lastNightAuditDate?: string
   suggestionToken?: string
   ratesConfigured?: boolean
+  showPublicRates?: boolean
   accentColor?: string
   colorThemeId?: string
 }
@@ -164,6 +184,7 @@ export interface Room {
   cleaningStartedAt?: string
   unitCategory?: string
   rateTier?: HotelRoomTier
+  rateCategoryId?: string
   conditionNotes?: string
   doorCode?: string
   nightlyPrice?: number
@@ -277,6 +298,7 @@ export interface RoomInput {
   amenities: string[]
   unitCategory?: string
   rateTier?: HotelRoomTier
+  rateCategoryId?: string
   conditionNotes?: string
   doorCode?: string
   nightlyPrice?: number
