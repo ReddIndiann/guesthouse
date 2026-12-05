@@ -24,6 +24,7 @@ interface AuthContextValue {
   profileError: string | null
   signIn: (email: string, password: string) => Promise<void>
   signOut: () => Promise<void>
+  refreshProfile: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -70,9 +71,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setProfileError(null)
   }, [])
 
+  const refreshProfile = useCallback(async () => {
+    if (auth.currentUser) {
+      await loadProfile(auth.currentUser)
+    }
+  }, [loadProfile])
+
   const value = useMemo(
-    () => ({ user, profile, loading, profileError, signIn, signOut }),
-    [user, profile, loading, profileError, signIn, signOut],
+    () => ({ user, profile, loading, profileError, signIn, signOut, refreshProfile }),
+    [user, profile, loading, profileError, signIn, signOut, refreshProfile],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

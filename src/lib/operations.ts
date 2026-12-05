@@ -417,15 +417,24 @@ export async function extendBookingStay(
     }
   } else if (input.option === 'one_night') {
     checkOut = addDaysISO(checkOut, 1)
-    if (rateType === 'full_day') {
+    if (rateType === 'nightly') {
+      baseAmount = calculateBookingTotal(settings.rates, room, 'nightly', {
+        checkIn: booking.checkIn,
+        checkOut,
+        cleaningFee: booking.cleaningFee,
+        propertySettings: settings,
+      })
+    } else if (rateType === 'full_day') {
       baseAmount = calculateBookingTotal(settings.rates, room, 'full_day', {
         checkIn: booking.checkIn,
         checkOut,
+        propertySettings: settings,
       })
     } else {
       const extra = calculateBookingTotal(settings.rates, room, 'full_day', {
         checkIn: booking.checkOut,
         checkOut,
+        propertySettings: settings,
       })
       baseAmount += extra
     }
@@ -497,6 +506,9 @@ export async function changeBookingRoom(
     hours: booking.hours,
     checkIn: booking.checkIn,
     checkOut: booking.checkOut,
+    nights: booking.nights,
+    cleaningFee: booking.cleaningFee,
+    propertySettings: settings,
   })
 
   const batch = writeBatch(db)
@@ -582,8 +594,9 @@ export async function syncPublicFolio(
   room: Room,
   settings: PropertySettings,
 ): Promise<string> {
+  const isNewFolio = !booking.folioToken
   const token = booking.folioToken ?? generateToken()
-  const folio: PublicFolio = {
+  const rawFolio: Record<string, unknown> = {
     propertyId,
     bookingId: booking.id,
     propertyName: settings.name,
@@ -607,11 +620,20 @@ export async function syncPublicFolio(
     doorCode: booking.doorCode || room.doorCode || settings.defaultDoorCode,
     nights: booking.nights,
     cleaningFee: booking.cleaningFee,
-    ...(settings.suggestionToken ? { suggestionToken: settings.suggestionToken } : {}),
-    feedbackSubmitted: false,
+    suggestionToken: settings.suggestionToken,
+    // Only initialize feedbackSubmitted on brand-new folios so re-syncing never wipes submitted feedback
+    ...(isNewFolio ? { feedbackSubmitted: false } : {}),
   }
-  await setDoc(doc(db, 'publicFolios', token), folio, { merge: true })
-  if (!booking.folioToken) {
+
+  const cleanedFolio: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(rawFolio)) {
+    if (value !== undefined) {
+      cleanedFolio[key] = value
+    }
+  }
+
+  await setDoc(doc(db, 'publicFolios', token), cleanedFolio, { merge: true })
+  if (isNewFolio) {
     await updateDoc(doc(db, 'properties', propertyId, 'bookings', booking.id), {
       folioToken: token,
     })

@@ -40,7 +40,7 @@ export function AppLayout() {
   const { can, getRoleName, getGroupName, effectiveRoleId } = useRbac()
   const { loading, error, settings, checkoutFeedback, clearCheckoutFeedback } = useGuestplace()
   const { activeShift } = useOperations()
-  const { currentPropertyId, currentProperty } = useTenant()
+  const { currentPropertyId } = useTenant()
   const { pathname } = useLocation()
 
   useEffect(() => {
@@ -158,7 +158,7 @@ export function AppLayout() {
 
           {currentPropertyId && (
             <a
-              href={`/stay/${currentProperty?.code || currentPropertyId}`}
+              href={`/stay/${currentPropertyId}`}
               target="_blank"
               rel="noreferrer"
               className="flex items-center justify-center gap-1 w-full rounded-lg py-1.5 text-xs text-[var(--color-muted)] hover:text-[var(--color-ink)] transition"

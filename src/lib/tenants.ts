@@ -1,8 +1,8 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
-  getDocs,
   onSnapshot,
   query,
   setDoc,
@@ -13,6 +13,7 @@ import {
 import { createUserWithEmailAndPassword, signOut } from 'firebase/auth'
 import { auth, db } from './firebase'
 import { seedDefaultRoles, ensureSystemAdminRole } from './accessControl'
+import { syncPublicPropertyListing } from './publicListings'
 import { DEFAULT_PROPERTY_SETTINGS } from '../types'
 import type {
   CreateOrganizationInput,
@@ -20,11 +21,27 @@ import type {
   Organization,
   OrganizationPlan,
   PropertyItem,
+  PublicInvite,
   RegisterOrgInput,
 } from '../types/tenant'
 
 const ORGS_COLLECTION = 'organizations'
 const PROPERTIES_COLLECTION = 'properties'
+const PUBLIC_INVITES_COLLECTION = 'publicInvites'
+
+const PLAN_DEFAULT_MAX_PROPERTIES: Record<OrganizationPlan, number> = {
+  starter: 1,
+  growth: 5,
+  enterprise: 25,
+}
+
+function generateInviteToken(): string {
+  return `inv_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36)}`
+}
+
+async function writePublicInvite(invite: PublicInvite): Promise<void> {
+  await setDoc(doc(db, PUBLIC_INVITES_COLLECTION, invite.token), cleanUndefined(invite))
+}
 
 export function slugify(text: string): string {
   return text
@@ -61,7 +78,7 @@ export async function registerOrganization(input: RegisterOrgInput): Promise<{ o
     name: input.organizationName,
     slug,
     status: 'pending_approval',
-    contactEmail: input.email,
+    contactEmail: input.email.trim().toLowerCase(),
     contactPhone: input.phone || '',
     ownerUid: '',
     ownerName: input.ownerName,
@@ -124,6 +141,16 @@ export async function approveOrganization(
   const initialPropId = propRef.id
   const initialPropName = `${org.name} - Main Branch`
 
+  const propertySettings = {
+    ...DEFAULT_PROPERTY_SETTINGS,
+    name: initialPropName,
+    address: org.location || '',
+    phone: org.contactPhone || '',
+    propertyType: (org.propertyType === 'hotel' || org.propertyType === 'airbnb' || org.propertyType === 'resort'
+      ? org.propertyType
+      : 'guesthouse') as 'guesthouse' | 'hotel' | 'airbnb' | 'resort',
+  }
+
   // 1. Create the default primary property
   await setDoc(propRef, cleanUndefined({
     id: initialPropId,
@@ -136,14 +163,21 @@ export async function approveOrganization(
     latitude: org.latitude ?? null,
     longitude: org.longitude ?? null,
     createdAt: now,
-    settings: {
-      ...DEFAULT_PROPERTY_SETTINGS,
-      name: initialPropName,
-      address: org.location || '',
-      phone: org.contactPhone || '',
-      propertyType: org.propertyType || 'guesthouse',
-    },
+    settings: propertySettings,
   }))
+
+  // 1b. Publish sanitized public stay listing
+  await syncPublicPropertyListing(initialPropId, {
+    name: initialPropName,
+    code: 'HQ-1',
+    address: org.location || '',
+    phone: org.contactPhone || '',
+    imageUrl: org.imageUrl || '',
+    latitude: org.latitude ?? null,
+    longitude: org.longitude ?? null,
+    settings: propertySettings,
+    rooms: [],
+  })
 
   // 2. Initialize roles for the new property
   await seedDefaultRoles(initialPropId)
@@ -152,9 +186,21 @@ export async function approveOrganization(
   // 3. Generate onboarding invite token if owner hasn't registered yet
   let inviteToken: string | undefined = undefined
   if (!org.ownerUid) {
-    inviteToken =
-      org.inviteToken ||
-      `inv_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36)}`
+    inviteToken = org.inviteToken || generateInviteToken()
+    await writePublicInvite({
+      token: inviteToken,
+      organizationId: orgId,
+      organizationName: org.name,
+      ownerName: org.ownerName || 'Property Admin',
+      contactEmail: org.contactEmail.trim().toLowerCase(),
+      propertyId: initialPropId,
+      propertyName: initialPropName,
+      propertyType: org.propertyType || 'guesthouse',
+      location: org.location || '',
+      unitsRange: org.unitsRange || '',
+      accepted: false,
+      createdAt: now,
+    })
   }
 
   // 4. Activate the organization
@@ -183,13 +229,92 @@ export async function approveOrganization(
 }
 
 /**
+ * Ensures an existing organization's invite token has a matching `publicInvites/{token}` doc
+ * (or generates a new token if missing).
+ */
+export async function ensureOrgInviteToken(orgId: string): Promise<string> {
+  const orgSnap = await getDoc(doc(db, ORGS_COLLECTION, orgId))
+  if (!orgSnap.exists()) throw new Error('Organization not found')
+  const org = { id: orgSnap.id, ...orgSnap.data() } as Organization
+
+  if (!org.inviteToken) {
+    return generateOrRefreshInviteToken(orgId)
+  }
+
+  const inviteSnap = await getDoc(doc(db, PUBLIC_INVITES_COLLECTION, org.inviteToken))
+  if (!inviteSnap.exists()) {
+    let primaryPropertyName = `${org.name} - Main Branch`
+    if (org.primaryPropertyId) {
+      const pSnap = await getDoc(doc(db, PROPERTIES_COLLECTION, org.primaryPropertyId))
+      if (pSnap.exists()) {
+        primaryPropertyName = (pSnap.data().name as string) || primaryPropertyName
+      }
+    }
+    await writePublicInvite({
+      token: org.inviteToken,
+      organizationId: org.id,
+      organizationName: org.name,
+      ownerName: org.ownerName || 'Property Admin',
+      contactEmail: org.contactEmail.trim().toLowerCase(),
+      propertyId: org.primaryPropertyId || '',
+      propertyName: primaryPropertyName,
+      propertyType: org.propertyType || 'guesthouse',
+      location: org.location || '',
+      unitsRange: org.unitsRange || '',
+      accepted: Boolean(org.inviteAcceptedAt && org.ownerUid),
+      ...(org.inviteAcceptedAt ? { acceptedAt: org.inviteAcceptedAt } : {}),
+      ...(org.ownerUid ? { acceptedByUid: org.ownerUid } : {}),
+      createdAt: org.createdAt || new Date().toISOString(),
+    })
+  }
+
+  return org.inviteToken
+}
+
+/**
  * Generate or refresh an onboarding invitation token for an organization
  */
 export async function generateOrRefreshInviteToken(orgId: string): Promise<string> {
-  const token = `inv_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36)}`
+  const orgSnap = await getDoc(doc(db, ORGS_COLLECTION, orgId))
+  if (!orgSnap.exists()) throw new Error('Organization not found')
+  const org = { id: orgSnap.id, ...orgSnap.data() } as Organization
+
+  let primaryPropertyId = org.primaryPropertyId || ''
+  let primaryPropertyName = `${org.name} - Main Branch`
+
+  if (primaryPropertyId) {
+    const pSnap = await getDoc(doc(db, PROPERTIES_COLLECTION, primaryPropertyId))
+    if (pSnap.exists()) {
+      primaryPropertyName = (pSnap.data().name as string) || primaryPropertyName
+    }
+  }
+
+  const oldToken = org.inviteToken
+  const token = generateInviteToken()
+
   await updateDoc(doc(db, ORGS_COLLECTION, orgId), {
     inviteToken: token,
   })
+
+  await writePublicInvite({
+    token,
+    organizationId: org.id,
+    organizationName: org.name,
+    ownerName: org.ownerName || 'Property Admin',
+    contactEmail: org.contactEmail.trim().toLowerCase(),
+    propertyId: primaryPropertyId,
+    propertyName: primaryPropertyName,
+    propertyType: org.propertyType || 'guesthouse',
+    location: org.location || '',
+    unitsRange: org.unitsRange || '',
+    accepted: false,
+    createdAt: new Date().toISOString(),
+  })
+
+  if (oldToken && oldToken !== token) {
+    await deleteDoc(doc(db, PUBLIC_INVITES_COLLECTION, oldToken)).catch(() => {})
+  }
+
   return token
 }
 
@@ -208,34 +333,19 @@ export async function updateOrganizationPlanAndQuota(
 }
 
 /**
- * Lookup organization and primary branch details via an invite token
+ * Lookup sanitized invitation details via `publicInvites/{token}` (no read of `organizations` required).
  */
-export async function getOrganizationByInviteToken(token: string): Promise<{
-  org: Organization
-  property?: PropertyItem
-}> {
+export async function getPublicInvite(token: string): Promise<PublicInvite> {
   if (!token) throw new Error('Invalid invite link.')
-  const q = query(collection(db, ORGS_COLLECTION), where('inviteToken', '==', token))
-  const snap = await getDocs(q)
-  if (snap.empty) {
+  const snap = await getDoc(doc(db, PUBLIC_INVITES_COLLECTION, token))
+  if (!snap.exists()) {
     throw new Error('This invitation link is invalid or has expired.')
   }
-  const orgDoc = snap.docs[0]
-  const org = { id: orgDoc.id, ...orgDoc.data() } as Organization
-
-  let property: PropertyItem | undefined
-  if (org.primaryPropertyId) {
-    const pSnap = await getDoc(doc(db, PROPERTIES_COLLECTION, org.primaryPropertyId))
-    if (pSnap.exists()) {
-      property = { id: pSnap.id, ...pSnap.data() } as PropertyItem
-    }
-  }
-
-  return { org, property }
+  return { token: snap.id, ...snap.data() } as PublicInvite
 }
 
 /**
- * prospective owner accepts an onboarding invite:
+ * Prospective owner accepts an onboarding invite:
  * Creates their auth account and staff record, granting primary admin access to their property.
  */
 export async function acceptOrganizationInvite(
@@ -243,15 +353,19 @@ export async function acceptOrganizationInvite(
   password: string,
   ownerName?: string,
 ): Promise<{ userUid: string; orgId: string }> {
-  const { org, property } = await getOrganizationByInviteToken(token)
+  const invite = await getPublicInvite(token)
 
-  if (org.inviteAcceptedAt && org.ownerUid) {
+  if (invite.accepted && invite.acceptedByUid) {
     throw new Error('This workspace invitation has already been accepted. Please sign in directly.')
   }
 
-  const primaryPropId = org.primaryPropertyId || property?.id || ''
-  const displayName = (ownerName || org.ownerName || 'Property Admin').trim()
-  const email = org.contactEmail.trim().toLowerCase()
+  const primaryPropId = invite.propertyId
+  if (!primaryPropId) {
+    throw new Error('This invitation is missing an assigned branch. Please ask your administrator for a fresh link.')
+  }
+
+  const displayName = (ownerName || invite.ownerName || 'Property Admin').trim()
+  const email = invite.contactEmail.trim().toLowerCase()
 
   // Sign out any active user first to avoid session conflict
   if (auth.currentUser) {
@@ -263,19 +377,20 @@ export async function acceptOrganizationInvite(
   const user = userCredential.user
   const now = new Date().toISOString()
 
-  // Create staff document
+  // Create staff document (includes `inviteToken` so Firestore rules validate against `publicInvites/{token}`)
   const staffData = {
     uid: user.uid,
-    email: email,
-    displayName: displayName,
+    email,
+    displayName,
     propertyId: primaryPropId,
-    organizationId: org.id,
-    organizationName: org.name,
+    organizationId: invite.organizationId,
+    organizationName: invite.organizationName,
     assignmentType: 'direct',
     roleId: 'system-admin',
     isSuperAdmin: false,
     userType: 'org_admin',
-    accessibleProperties: primaryPropId ? [primaryPropId] : [],
+    accessibleProperties: [primaryPropId],
+    inviteToken: token,
     createdAt: now,
     createdBy: 'invitation_link',
   }
@@ -283,13 +398,20 @@ export async function acceptOrganizationInvite(
   await setDoc(doc(db, 'staff', user.uid), staffData)
 
   // Update organization with ownerUid and mark accepted
-  await updateDoc(doc(db, ORGS_COLLECTION, org.id), {
+  await updateDoc(doc(db, ORGS_COLLECTION, invite.organizationId), {
     ownerUid: user.uid,
     ownerName: displayName,
     inviteAcceptedAt: now,
   })
 
-  return { userUid: user.uid, orgId: org.id }
+  // Mark public invite as accepted so it cannot be reused
+  await updateDoc(doc(db, PUBLIC_INVITES_COLLECTION, token), {
+    accepted: true,
+    acceptedAt: now,
+    acceptedByUid: user.uid,
+  })
+
+  return { userUid: user.uid, orgId: invite.organizationId }
 }
 
 
@@ -342,6 +464,15 @@ export async function createOrganizationDirectly(
   const propId = propRef.id
   const propName = input.initialPropertyName?.trim() || `${input.name} - Branch 1`
 
+  const propertySettings = {
+    ...DEFAULT_PROPERTY_SETTINGS,
+    name: propName,
+    address: input.location || '',
+    phone: input.phone || '',
+    accentColor: input.accentColor || '#3d6b4f',
+    colorThemeId: input.colorThemeId || 'sage',
+  }
+
   // 1. Create property
   await setDoc(propRef, {
     id: propId,
@@ -354,29 +485,40 @@ export async function createOrganizationDirectly(
     latitude: input.latitude ?? null,
     longitude: input.longitude ?? null,
     createdAt: now,
-    settings: {
-      ...DEFAULT_PROPERTY_SETTINGS,
-      name: propName,
-      address: input.location || '',
-      phone: input.phone || '',
-      accentColor: input.accentColor || '#3d6b4f',
-      colorThemeId: input.colorThemeId || 'sage',
-    },
+    settings: propertySettings,
+  })
+
+  // 1b. Publish sanitized public stay listing
+  await syncPublicPropertyListing(propId, {
+    name: propName,
+    code: 'B-1',
+    address: input.location || '',
+    phone: input.phone || '',
+    imageUrl: input.imageUrl || '',
+    latitude: input.latitude ?? null,
+    longitude: input.longitude ?? null,
+    settings: propertySettings,
+    rooms: [],
   })
 
   // 2. Initialize roles for property
   await seedDefaultRoles(propId)
   await ensureSystemAdminRole(propId)
 
-  // 3. Create active organization
+  // 3. Generate initial onboarding invite token
+  const inviteToken = generateInviteToken()
+  const normalizedEmail = input.ownerEmail.trim().toLowerCase()
+  const maxProperties = PLAN_DEFAULT_MAX_PROPERTIES[input.plan] ?? 1
+
+  // 4. Create active organization
   const newOrg: Organization = {
     id: orgId,
     name: input.name,
     slug,
     status: 'active',
-    contactEmail: input.ownerEmail,
+    contactEmail: normalizedEmail,
     contactPhone: input.phone || '',
-    ownerUid: '', // will be set once the owner logs in or is invited
+    ownerUid: '',
     ownerName: input.ownerName,
     plan: input.plan,
     createdAt: now,
@@ -384,7 +526,10 @@ export async function createOrganizationDirectly(
     approvedBy: adminUid,
     notes: input.notes || '',
     propertiesCount: 1,
-    maxProperties: 5,
+    maxProperties,
+    primaryPropertyId: propId,
+    inviteToken,
+    propertyType: 'guesthouse',
     imageUrl: input.imageUrl || '',
     location: input.location || '',
     latitude: input.latitude ?? null,
@@ -392,6 +537,21 @@ export async function createOrganizationDirectly(
   }
 
   await setDoc(orgRef, cleanUndefined(newOrg))
+
+  await writePublicInvite({
+    token: inviteToken,
+    organizationId: orgId,
+    organizationName: input.name,
+    ownerName: input.ownerName || 'Property Admin',
+    contactEmail: normalizedEmail,
+    propertyId: propId,
+    propertyName: propName,
+    propertyType: 'guesthouse',
+    location: input.location || '',
+    accepted: false,
+    createdAt: now,
+  })
+
   return orgId
 }
 
@@ -436,31 +596,66 @@ export async function createOrgProperty(
   organizationId: string,
   input: CreatePropertyInput,
   currentOrgPropertiesCount = 1,
+  options?: { creatorUid?: string; isSuperAdmin?: boolean },
 ): Promise<string> {
+  const orgSnap = await getDoc(doc(db, ORGS_COLLECTION, organizationId))
+  if (!orgSnap.exists()) {
+    throw new Error('Organization not found')
+  }
+  const org = orgSnap.data() as Organization
+  const maxProperties = org.maxProperties ?? PLAN_DEFAULT_MAX_PROPERTIES[org.plan] ?? 1
+  if (!options?.isSuperAdmin && currentOrgPropertiesCount >= maxProperties) {
+    throw new Error(
+      `Branch limit reached (${currentOrgPropertiesCount}/${maxProperties}). Contact your platform administrator to upgrade your plan quota.`,
+    )
+  }
+
   const propRef = doc(collection(db, PROPERTIES_COLLECTION))
   const propId = propRef.id
   const now = new Date().toISOString()
+  const code = input.code || `B-${currentOrgPropertiesCount + 1}`
+  const propertyType = (
+    input.propertyType === 'hotel' ||
+    input.propertyType === 'airbnb' ||
+    input.propertyType === 'resort'
+      ? input.propertyType
+      : 'guesthouse'
+  ) as 'guesthouse' | 'hotel' | 'airbnb' | 'resort'
+
+  const propertySettings = {
+    ...DEFAULT_PROPERTY_SETTINGS,
+    name: input.name,
+    address: input.address || '',
+    phone: input.phone || '',
+    propertyType,
+    accentColor: input.accentColor || '#3d6b4f',
+    colorThemeId: input.colorThemeId || 'sage',
+  }
 
   await setDoc(propRef, {
     id: propId,
     organizationId,
     name: input.name,
-    code: input.code || `B-${currentOrgPropertiesCount + 1}`,
+    code,
     address: input.address || '',
     phone: input.phone || '',
     imageUrl: input.imageUrl || '',
     latitude: input.latitude ?? null,
     longitude: input.longitude ?? null,
     createdAt: now,
-    settings: {
-      ...DEFAULT_PROPERTY_SETTINGS,
-      name: input.name,
-      address: input.address || '',
-      phone: input.phone || '',
-      propertyType: input.propertyType || 'guesthouse',
-      accentColor: input.accentColor || '#3d6b4f',
-      colorThemeId: input.colorThemeId || 'sage',
-    },
+    settings: propertySettings,
+  })
+
+  await syncPublicPropertyListing(propId, {
+    name: input.name,
+    code,
+    address: input.address || '',
+    phone: input.phone || '',
+    imageUrl: input.imageUrl || '',
+    latitude: input.latitude ?? null,
+    longitude: input.longitude ?? null,
+    settings: propertySettings,
+    rooms: [],
   })
 
   await seedDefaultRoles(propId)
@@ -481,4 +676,91 @@ export async function getOrganization(orgId: string): Promise<Organization | nul
   const snap = await getDoc(doc(db, ORGS_COLLECTION, orgId))
   if (!snap.exists()) return null
   return { id: snap.id, ...snap.data() } as Organization
+}
+
+/**
+ * Subscribes directly to specific property documents by ID (for regular staff who do not list all org properties)
+ */
+export function subscribeToPropertiesByIds(
+  propertyIds: string[],
+  onData: (properties: PropertyItem[]) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  const uniqueIds = Array.from(new Set(propertyIds.filter(Boolean)))
+  if (uniqueIds.length === 0) {
+    onData([])
+    return () => {}
+  }
+
+  const byId = new Map<string, PropertyItem>()
+  let loadedCount = 0
+  const seen = new Set<string>()
+
+  const emit = () => {
+    const ordered: PropertyItem[] = []
+    for (const id of uniqueIds) {
+      const item = byId.get(id)
+      if (item) ordered.push(item)
+    }
+    onData(ordered)
+  }
+
+  const unsubs = uniqueIds.map((id) =>
+    onSnapshot(
+      doc(db, PROPERTIES_COLLECTION, id),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data()
+          byId.set(id, {
+            id: snap.id,
+            organizationId: data.organizationId || 'default',
+            name: data.name || (data.settings?.name as string) || 'Unnamed Property',
+            code: data.code,
+            address: data.address || (data.settings?.address as string),
+            phone: data.phone || (data.settings?.phone as string),
+            imageUrl: data.imageUrl,
+            latitude: data.latitude,
+            longitude: data.longitude,
+            createdAt: data.createdAt || new Date().toISOString(),
+            settings: data.settings,
+          })
+        } else {
+          byId.delete(id)
+        }
+        if (!seen.has(id)) {
+          seen.add(id)
+          loadedCount += 1
+        }
+        if (loadedCount >= uniqueIds.length) {
+          emit()
+        }
+      },
+      (err) => onError?.(err),
+    ),
+  )
+
+  return () => {
+    for (const unsub of unsubs) unsub()
+  }
+}
+
+/**
+ * Subscribe to a single organization in real time (so suspension/plan updates take effect immediately)
+ */
+export function subscribeToOrganization(
+  orgId: string,
+  onData: (org: Organization | null) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, ORGS_COLLECTION, orgId),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null)
+      } else {
+        onData({ id: snap.id, ...snap.data() } as Organization)
+      }
+    },
+    (err) => onError?.(err),
+  )
 }

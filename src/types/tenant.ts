@@ -1,4 +1,68 @@
-import type { PropertySettings } from './index'
+import type {
+  AirbnbRates,
+  HotelRates,
+  PropertyCategory,
+  PropertyRates,
+  PropertySettings,
+  RoomType,
+} from './index'
+
+export interface PublicPropertyUnit {
+  id: string
+  number: string
+  capacity: number
+  amenities: string[]
+  nightlyPrice?: number
+  type: RoomType
+}
+
+/**
+ * Sanitized public stay listing stored in `publicProperties/{propertyId}`.
+ * NEVER include private fields such as wifiPassword, doorCode, defaultDoorCode,
+ * checkInInstructions, or suggestionToken.
+ */
+export interface PublicPropertyListing {
+  propertyId: string
+  name: string
+  code?: string
+  address?: string
+  phone?: string
+  imageUrl?: string
+  latitude?: number | null
+  longitude?: number | null
+  propertyType: PropertyCategory
+  checkInTime: string
+  checkOutTime: string
+  rates: PropertyRates
+  hotelRates: HotelRates
+  airbnbRates: AirbnbRates
+  availableRoomCount: number
+  totalRoomCount: number
+  availableUnits: PublicPropertyUnit[]
+  updatedAt: string
+}
+
+/**
+ * Sanitized invite document stored in `publicInvites/{token}`.
+ * Readable only by direct doc `get` (never `list`) so unauthenticated invitees
+ * can verify their link without exposing the `organizations` collection.
+ */
+export interface PublicInvite {
+  token: string
+  organizationId: string
+  organizationName: string
+  ownerName: string
+  contactEmail: string
+  propertyId: string
+  propertyName: string
+  propertyType?: 'hotel' | 'guesthouse' | 'airbnb' | 'resort' | 'other'
+  location?: string
+  unitsRange?: string
+  accepted: boolean
+  acceptedAt?: string
+  acceptedByUid?: string
+  createdAt: string
+}
 
 export type OrganizationStatus = 'pending_approval' | 'active' | 'suspended' | 'rejected'
 

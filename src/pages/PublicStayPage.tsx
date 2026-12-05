@@ -1,17 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore'
-import { db } from '../lib/firebase'
-import type { PropertyItem } from '../types/tenant'
-import type { PropertySettings, Room } from '../types'
-import { DEFAULT_PROPERTY_SETTINGS } from '../types'
+import { loadPublicPropertyListing } from '../lib/publicListings'
+import type { PublicPropertyListing } from '../types/tenant'
 import { formatMoney } from '../utils/currency'
 
 export function PublicStayPage() {
   const { identifier } = useParams<{ identifier: string }>()
-  const [property, setProperty] = useState<PropertyItem | null>(null)
-  const [settings, setSettings] = useState<PropertySettings>(DEFAULT_PROPERTY_SETTINGS)
-  const [rooms, setRooms] = useState<Room[]>([])
+  const [listing, setListing] = useState<PublicPropertyListing | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -22,49 +17,29 @@ export function PublicStayPage() {
       return
     }
 
+    let cancelled = false
+
     async function loadData() {
       try {
-        let propDoc = await getDoc(doc(db, 'properties', identifier!))
-        let propData: PropertyItem | null = null
-
-        if (propDoc.exists()) {
-          propData = { id: propDoc.id, ...propDoc.data() } as PropertyItem
-        } else {
-          // Try lookup by code
-          const q = query(collection(db, 'properties'), where('code', '==', identifier))
-          const snap = await getDocs(q)
-          if (!snap.empty) {
-            propData = { id: snap.docs[0].id, ...snap.docs[0].data() } as PropertyItem
-          }
-        }
-
-        if (!propData) {
+        const data = await loadPublicPropertyListing(identifier!)
+        if (cancelled) return
+        if (!data) {
           setError('Property not found')
-          setLoading(false)
           return
         }
-
-        setProperty(propData)
-        if (propData.settings) {
-          setSettings({
-            ...DEFAULT_PROPERTY_SETTINGS,
-            ...propData.settings,
-          })
-        }
-
-        // Fetch rooms for this property
-        const roomsSnap = await getDocs(collection(db, 'properties', propData.id, 'rooms'))
-        const loadedRooms = roomsSnap.docs.map((d) => ({ id: d.id, ...d.data() } as Room))
-        setRooms(loadedRooms)
+        setListing(data)
       } catch (err) {
         console.error(err)
-        setError('Failed to load guest house details')
+        if (!cancelled) setError('Failed to load guest house details')
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoading(false)
       }
     }
 
     loadData()
+    return () => {
+      cancelled = true
+    }
   }, [identifier])
 
   if (loading) {
@@ -78,7 +53,7 @@ export function PublicStayPage() {
     )
   }
 
-  if (error || !property) {
+  if (error || !listing) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center bg-[#FAF8F5] p-6 text-center">
         <h1 className="text-xl font-bold text-stone-900">Property Not Found</h1>
@@ -90,12 +65,32 @@ export function PublicStayPage() {
     )
   }
 
-  const propName = property.name || settings.name || 'Guest House'
-  const rates = settings.rates
-  const availableCount = rooms.filter((r) => r.status === 'available').length
+  const propName = listing.name || 'Guest House'
+  const propertyType = listing.propertyType
+  const isHotel = propertyType === 'hotel'
+  const isResort = propertyType === 'resort'
+  const isHotelOrResort = isHotel || isResort
+  const isAirbnb = propertyType === 'airbnb'
+  const rates = listing.rates
+  const hotelRates = listing.hotelRates
+  const airbnbRates = listing.airbnbRates
+  const availableCount = listing.availableRoomCount
+  const availableUnits = listing.availableUnits
+  const lowestHotelRate = Math.min(
+    hotelRates.standardNightly,
+    hotelRates.deluxeNightly,
+    hotelRates.suiteNightly,
+  )
+  const airbnbUnitRates = availableUnits
+    .map((u) => u.nightlyPrice)
+    .filter((p): p is number => typeof p === 'number' && p > 0)
+  const lowestAirbnbRate =
+    airbnbUnitRates.length > 0
+      ? Math.min(airbnbRates.nightlyRate, ...airbnbUnitRates)
+      : airbnbRates.nightlyRate
 
   const handleWhatsAppBooking = (roomTypeLabel?: string) => {
-    let phone = (settings.phone || property.phone || '').replace(/[^0-9]/g, '')
+    let phone = (listing.phone || '').replace(/[^0-9]/g, '')
     if (phone.startsWith('0')) {
       phone = '233' + phone.slice(1)
     }
@@ -117,15 +112,15 @@ export function PublicStayPage() {
             </div>
             <div>
               <p className="font-bold text-sm text-stone-900 leading-tight">{propName}</p>
-              {property.code && (
-                <span className="font-mono text-[10px] text-stone-500 uppercase tracking-wider">{property.code}</span>
+              {listing.code && (
+                <span className="font-mono text-[10px] text-stone-500 uppercase tracking-wider">{listing.code}</span>
               )}
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {(settings.phone || property.phone) && (
+            {listing.phone && (
               <a
-                href={`tel:${settings.phone || property.phone}`}
+                href={`tel:${listing.phone}`}
                 className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-800 hover:bg-stone-50 transition"
               >
                 <svg className="w-3.5 h-3.5 text-stone-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
@@ -151,10 +146,10 @@ export function PublicStayPage() {
       {/* Hero Section */}
       <main className="mx-auto max-w-4xl px-4 py-8 space-y-8">
         <div className="relative overflow-hidden rounded-3xl border border-stone-200 bg-white p-6 sm:p-10 shadow-sm">
-          {property.imageUrl && (
+          {listing.imageUrl && (
             <div className="mb-6 -mx-6 sm:-mx-10 -mt-6 sm:-mt-10 h-48 sm:h-64 overflow-hidden border-b border-stone-100">
               <img
-                src={property.imageUrl}
+                src={listing.imageUrl}
                 alt={propName}
                 className="h-full w-full object-cover"
               />
@@ -166,32 +161,62 @@ export function PublicStayPage() {
                 <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 border border-emerald-200">
                   ● {availableCount > 0 ? `${availableCount} Rooms Available Today` : 'Open for Reservations'}
                 </span>
-                {property.code && (
+                {listing.code && (
                   <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-mono text-stone-600">
-                    Branch {property.code}
+                    Branch {listing.code}
                   </span>
                 )}
               </div>
               <h1 className="mt-3 text-2xl sm:text-4xl font-extrabold tracking-tight text-stone-900">
                 {propName}
               </h1>
-              {(property.address || settings.address) && (
+              {listing.address && (
                 <p className="mt-2 text-sm text-stone-600 flex items-center gap-1.5">
                   <svg className="w-4 h-4 text-stone-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
                     <path strokeLinecap="round" strokeLinejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
                   </svg>
-                  <span>{property.address || settings.address}</span>
+                  <span>{listing.address}</span>
                 </p>
               )}
             </div>
 
             <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4 sm:text-right shrink-0">
-              <p className="text-xs text-stone-500 font-medium">Standard Overnight From</p>
-              <p className="text-2xl font-black text-stone-900 mt-0.5">
-                {formatMoney(rates.ac.fullDay)}
-              </p>
-              <p className="text-[11px] text-stone-500 mt-1">Short stays starting from {formatMoney(rates.nonAc.oneHour)}</p>
+              {isHotelOrResort ? (
+                <>
+                  <p className="text-xs text-stone-500 font-medium">Nightly Stays From</p>
+                  <p className="text-2xl font-black text-stone-900 mt-0.5">
+                    {formatMoney(lowestHotelRate)}
+                    <span className="text-xs font-medium text-stone-500"> / night</span>
+                  </p>
+                  <p className="text-[11px] text-stone-500 mt-1">
+                    Suites from {formatMoney(hotelRates.suiteNightly)} / night
+                  </p>
+                </>
+              ) : isAirbnb ? (
+                <>
+                  <p className="text-xs text-stone-500 font-medium">Nightly Rate From</p>
+                  <p className="text-2xl font-black text-stone-900 mt-0.5">
+                    {formatMoney(lowestAirbnbRate)}
+                    <span className="text-xs font-medium text-stone-500"> / night</span>
+                  </p>
+                  <p className="text-[11px] text-stone-500 mt-1">
+                    {airbnbRates.cleaningFee > 0
+                      ? `+ ${formatMoney(airbnbRates.cleaningFee)} turnover cleaning fee`
+                      : `Self check-in from ${listing.checkInTime || '14:00'}`}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-stone-500 font-medium">Standard Overnight From</p>
+                  <p className="text-2xl font-black text-stone-900 mt-0.5">
+                    {formatMoney(rates.ac.fullDay)}
+                  </p>
+                  <p className="text-[11px] text-stone-500 mt-1">
+                    Short stays starting from {formatMoney(rates.nonAc.oneHour)}
+                  </p>
+                </>
+              )}
             </div>
           </div>
 
@@ -230,142 +255,373 @@ export function PublicStayPage() {
         </div>
 
         {/* Room Types & Transparent Rates */}
-        <section className="space-y-4">
-          <div>
-            <h2 className="text-xl font-bold text-stone-900">Room Types & Hourly Rates</h2>
-            <p className="text-xs text-stone-500 mt-0.5">
-              Instant short stays or full-day overnight reservations. Standard check-in {settings.checkInTime || '14:00'}.
-            </p>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            {/* Standard AC */}
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm flex flex-col justify-between space-y-4">
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-800 border border-blue-200">
-                    Air Conditioned
-                  </span>
-                  <span className="text-xs text-stone-500">1-2 Guests</span>
-                </div>
-                <h3 className="text-base font-bold text-stone-900 mt-2">Deluxe AC Room</h3>
-                <p className="text-xs text-stone-500 mt-1">Comfortable air-conditioned room with private bath, desk, and TV.</p>
-
-                <div className="mt-4 space-y-1.5 border-t border-stone-100 pt-3 text-xs">
-                  <div className="flex justify-between py-1 border-b border-stone-50">
-                    <span className="text-stone-500">1 Hour:</span>
-                    <span className="font-semibold text-stone-900">{formatMoney(rates.ac.oneHour)}</span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-stone-50">
-                    <span className="text-stone-500">2 Hours:</span>
-                    <span className="font-semibold text-stone-900">{formatMoney(rates.ac.twoHours)}</span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-stone-50">
-                    <span className="text-stone-500">3 Hours:</span>
-                    <span className="font-semibold text-stone-900">{formatMoney(rates.ac.threeHours)}</span>
-                  </div>
-                  <div className="flex justify-between pt-1 text-sm font-bold text-emerald-800">
-                    <span>Full Day / Night:</span>
-                    <span>{formatMoney(rates.ac.fullDay)}</span>
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleWhatsAppBooking('Deluxe AC Room')}
-                className="w-full rounded-xl bg-stone-900 py-2.5 text-xs font-semibold text-white hover:bg-stone-800 transition"
-              >
-                Inquire & Book
-              </button>
+        {isHotelOrResort ? (
+          <section className="space-y-4">
+            <div>
+              <h2 className="text-xl font-bold text-stone-900">
+                {isResort ? 'Villas, Chalets & Nightly Rates' : 'Room Tiers & Nightly Rates'}
+              </h2>
+              <p className="text-xs text-stone-500 mt-0.5">
+                Overnight reservations with full hospitality service. Standard check-in {listing.checkInTime || '14:00'} · Check-out {listing.checkOutTime || '11:00'}.
+              </p>
             </div>
 
-            {/* AC King / Suite */}
-            <div className="rounded-2xl border-2 border-amber-300 bg-white p-5 shadow-sm flex flex-col justify-between space-y-4 relative">
-              <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-950 shadow-sm">
-                Most Popular
-              </div>
-              <div>
-                <div className="flex items-center justify-between pt-1">
-                  <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800 border border-amber-200">
-                    Suite / King Size
-                  </span>
-                  <span className="text-xs text-stone-500">King Bed</span>
-                </div>
-                <h3 className="text-base font-bold text-stone-900 mt-2">Executive AC Suite</h3>
-                <p className="text-xs text-stone-500 mt-1">Spacious king-size luxury room with high-powered cooling and lounge area.</p>
+            <div className="grid gap-4 sm:grid-cols-3">
+              {/* Standard */}
+              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm flex flex-col justify-between space-y-4">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-stone-700">
+                      {isResort ? 'Chalet' : 'Standard'}
+                    </span>
+                    <span className="text-xs text-stone-500">1-2 Guests</span>
+                  </div>
+                  <h3 className="text-base font-bold text-stone-900 mt-2">
+                    {isResort ? 'Standard Chalet / Room' : 'Standard Room'}
+                  </h3>
+                  <p className="text-xs text-stone-500 mt-1">
+                    {isResort
+                      ? 'Peaceful retreat accommodation with private bath, Wi-Fi, and resort access.'
+                      : 'Comfortable air-conditioned hotel room with en-suite bath, workspace, and TV.'}
+                  </p>
 
-                <div className="mt-4 space-y-1.5 border-t border-stone-100 pt-3 text-xs">
-                  <div className="flex justify-between py-1 border-b border-stone-50">
-                    <span className="text-stone-500">1 Hour:</span>
-                    <span className="font-semibold text-stone-900">{formatMoney(rates.acKing.oneHour)}</span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-stone-50">
-                    <span className="text-stone-500">2 Hours:</span>
-                    <span className="font-semibold text-stone-900">{formatMoney(rates.acKing.twoHours)}</span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-stone-50">
-                    <span className="text-stone-500">3 Hours:</span>
-                    <span className="font-semibold text-stone-900">{formatMoney(rates.acKing.threeHours)}</span>
-                  </div>
-                  <div className="flex justify-between pt-1 text-sm font-bold text-emerald-800">
-                    <span>Full Day / Night:</span>
-                    <span>{formatMoney(rates.acKing.fullDay)}</span>
+                  <div className="mt-4 border-t border-stone-100 pt-3">
+                    <p className="text-[11px] text-stone-500 uppercase tracking-wider font-semibold">Nightly Rate</p>
+                    <p className="text-2xl font-black text-emerald-800 mt-0.5">
+                      {formatMoney(hotelRates.standardNightly)}
+                      <span className="text-xs font-medium text-stone-500"> / night</span>
+                    </p>
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleWhatsAppBooking(isResort ? 'Standard Chalet / Room' : 'Standard Room')}
+                  className="w-full rounded-xl bg-stone-900 py-2.5 text-xs font-semibold text-white hover:bg-stone-800 transition"
+                >
+                  Inquire & Book
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => handleWhatsAppBooking('Executive AC Suite')}
-                className="w-full rounded-xl bg-amber-900 py-2.5 text-xs font-semibold text-white hover:bg-amber-950 transition"
-              >
-                Inquire & Book
-              </button>
+              {/* Deluxe */}
+              <div className="rounded-2xl border-2 border-amber-300 bg-white p-5 shadow-sm flex flex-col justify-between space-y-4 relative">
+                <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-950 shadow-sm">
+                  Most Popular
+                </div>
+                <div>
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-800 border border-blue-200">
+                      {isResort ? 'Deluxe Villa' : 'Deluxe'}
+                    </span>
+                    <span className="text-xs text-stone-500">2 Guests</span>
+                  </div>
+                  <h3 className="text-base font-bold text-stone-900 mt-2">
+                    {isResort ? 'Deluxe Villa / Oceanfront' : 'Deluxe Room'}
+                  </h3>
+                  <p className="text-xs text-stone-500 mt-1">
+                    {isResort
+                      ? 'Upgraded private villa with scenic views, spacious living space, and premium amenities.'
+                      : 'Spacious upgraded room with plush bedding, seating nook, and elevated finishes.'}
+                  </p>
+
+                  <div className="mt-4 border-t border-stone-100 pt-3">
+                    <p className="text-[11px] text-stone-500 uppercase tracking-wider font-semibold">Nightly Rate</p>
+                    <p className="text-2xl font-black text-emerald-800 mt-0.5">
+                      {formatMoney(hotelRates.deluxeNightly)}
+                      <span className="text-xs font-medium text-stone-500"> / night</span>
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleWhatsAppBooking(isResort ? 'Deluxe Villa / Oceanfront' : 'Deluxe Room')}
+                  className="w-full rounded-xl bg-amber-900 py-2.5 text-xs font-semibold text-white hover:bg-amber-950 transition"
+                >
+                  Inquire & Book
+                </button>
+              </div>
+
+              {/* Executive Suite */}
+              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm flex flex-col justify-between space-y-4">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800 border border-amber-200">
+                      {isResort ? 'Luxury Suite' : 'Suite / King Size'}
+                    </span>
+                    <span className="text-xs text-stone-500">King Bed</span>
+                  </div>
+                  <h3 className="text-base font-bold text-stone-900 mt-2">
+                    {isResort ? 'Executive Suite / Presidential Villa' : 'Executive Suite'}
+                  </h3>
+                  <p className="text-xs text-stone-500 mt-1">
+                    {isResort
+                      ? 'Signature luxury accommodation with private lounge, king bed, and VIP hospitality.'
+                      : 'Expansive king-size executive suite with separate lounge area and luxury amenities.'}
+                  </p>
+
+                  <div className="mt-4 border-t border-stone-100 pt-3">
+                    <p className="text-[11px] text-stone-500 uppercase tracking-wider font-semibold">Nightly Rate</p>
+                    <p className="text-2xl font-black text-emerald-800 mt-0.5">
+                      {formatMoney(hotelRates.suiteNightly)}
+                      <span className="text-xs font-medium text-stone-500"> / night</span>
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleWhatsAppBooking(isResort ? 'Executive Suite / Presidential Villa' : 'Executive Suite')}
+                  className="w-full rounded-xl bg-stone-900 py-2.5 text-xs font-semibold text-white hover:bg-stone-800 transition"
+                >
+                  Inquire & Book
+                </button>
+              </div>
+            </div>
+          </section>
+        ) : isAirbnb ? (
+          <section className="space-y-4">
+            <div>
+              <h2 className="text-xl font-bold text-stone-900">Apartment & Nightly Rates</h2>
+              <p className="text-xs text-stone-500 mt-0.5">
+                Flexible short-stay apartments with self check-in. Check-in {listing.checkInTime || '14:00'} · Check-out {listing.checkOutTime || '11:00'}.
+              </p>
             </div>
 
-            {/* Non-AC Standard */}
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm flex flex-col justify-between space-y-4">
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-stone-700">
-                    Fan Cooled
-                  </span>
-                  <span className="text-xs text-stone-500">Budget Friendly</span>
+            <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm space-y-5">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-xl border border-stone-100 bg-stone-50 p-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">Standard Nightly</p>
+                  <p className="text-2xl font-black text-emerald-800 mt-1">
+                    {formatMoney(airbnbRates.nightlyRate)}
+                    <span className="text-xs font-medium text-stone-500"> / night</span>
+                  </p>
+                  <p className="text-[11px] text-stone-500 mt-1">Weekday base rate</p>
                 </div>
-                <h3 className="text-base font-bold text-stone-900 mt-2">Standard Non-AC</h3>
-                <p className="text-xs text-stone-500 mt-1">Clean, airy room equipped with ceiling fan, private bathroom, and fresh linens.</p>
 
-                <div className="mt-4 space-y-1.5 border-t border-stone-100 pt-3 text-xs">
-                  <div className="flex justify-between py-1 border-b border-stone-50">
-                    <span className="text-stone-500">1 Hour:</span>
-                    <span className="font-semibold text-stone-900">{formatMoney(rates.nonAc.oneHour)}</span>
+                {airbnbRates.weekendRate ? (
+                  <div className="rounded-xl border border-stone-100 bg-stone-50 p-4">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">Weekend Rate</p>
+                    <p className="text-2xl font-black text-stone-900 mt-1">
+                      {formatMoney(airbnbRates.weekendRate)}
+                      <span className="text-xs font-medium text-stone-500"> / night</span>
+                    </p>
+                    <p className="text-[11px] text-stone-500 mt-1">Fri – Sun stays</p>
                   </div>
-                  <div className="flex justify-between py-1 border-b border-stone-50">
-                    <span className="text-stone-500">2 Hours:</span>
-                    <span className="font-semibold text-stone-900">{formatMoney(rates.nonAc.twoHours)}</span>
+                ) : null}
+
+                {airbnbRates.cleaningFee > 0 ? (
+                  <div className="rounded-xl border border-stone-100 bg-stone-50 p-4">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">Cleaning Fee</p>
+                    <p className="text-2xl font-black text-stone-900 mt-1">
+                      {formatMoney(airbnbRates.cleaningFee)}
+                    </p>
+                    <p className="text-[11px] text-stone-500 mt-1">One-time per stay</p>
                   </div>
-                  <div className="flex justify-between py-1 border-b border-stone-50">
-                    <span className="text-stone-500">3 Hours:</span>
-                    <span className="font-semibold text-stone-900">{formatMoney(rates.nonAc.threeHours)}</span>
+                ) : null}
+
+                {airbnbRates.securityDeposit ? (
+                  <div className="rounded-xl border border-stone-100 bg-stone-50 p-4">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">Security Deposit</p>
+                    <p className="text-2xl font-black text-stone-900 mt-1">
+                      {formatMoney(airbnbRates.securityDeposit)}
+                    </p>
+                    <p className="text-[11px] text-stone-500 mt-1">Refundable on check-out</p>
                   </div>
-                  <div className="flex justify-between pt-1 text-sm font-bold text-emerald-800">
-                    <span>Full Day / Night:</span>
-                    <span>{formatMoney(rates.nonAc.fullDay)}</span>
-                  </div>
-                </div>
+                ) : null}
               </div>
 
-              <button
-                type="button"
-                onClick={() => handleWhatsAppBooking('Standard Non-AC Room')}
-                className="w-full rounded-xl bg-stone-900 py-2.5 text-xs font-semibold text-white hover:bg-stone-800 transition"
-              >
-                Inquire & Book
-              </button>
+              {availableUnits.length > 0 && (
+                <div className="border-t border-stone-100 pt-4 space-y-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-stone-500">
+                    Available Units ({availableUnits.length})
+                  </h3>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {availableUnits.map((unit) => {
+                      const unitRate = unit.nightlyPrice && unit.nightlyPrice > 0 ? unit.nightlyPrice : airbnbRates.nightlyRate
+                      return (
+                        <div
+                          key={unit.id}
+                          className="rounded-xl border border-stone-200 bg-stone-50/50 p-4 flex flex-col justify-between gap-3"
+                        >
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-sm text-stone-900">{unit.number}</span>
+                              <span className="text-xs text-stone-500">Up to {unit.capacity} guests</span>
+                            </div>
+                            {unit.amenities?.length > 0 && (
+                              <p className="text-xs text-stone-500 mt-1 line-clamp-2">
+                                {unit.amenities.join(' · ')}
+                              </p>
+                            )}
+                            <p className="text-base font-extrabold text-emerald-800 mt-2">
+                              {formatMoney(unitRate)}
+                              <span className="text-xs font-medium text-stone-500"> / night</span>
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleWhatsAppBooking(unit.number)}
+                            className="w-full rounded-lg bg-stone-900 py-2 text-xs font-semibold text-white hover:bg-stone-800 transition"
+                          >
+                            Inquire & Book
+                          </button>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {availableUnits.length === 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleWhatsAppBooking('Apartment Stay')}
+                  className="w-full sm:w-auto rounded-xl bg-stone-900 px-6 py-2.5 text-xs font-semibold text-white hover:bg-stone-800 transition"
+                >
+                  Inquire & Book via WhatsApp
+                </button>
+              )}
             </div>
-          </div>
-        </section>
+          </section>
+        ) : (
+          <section className="space-y-4">
+            <div>
+              <h2 className="text-xl font-bold text-stone-900">Room Types & Hourly Rates</h2>
+              <p className="text-xs text-stone-500 mt-0.5">
+                Instant short stays or full-day overnight reservations. Standard check-in {listing.checkInTime || '14:00'}.
+              </p>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              {/* Standard AC */}
+              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm flex flex-col justify-between space-y-4">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-800 border border-blue-200">
+                      Air Conditioned
+                    </span>
+                    <span className="text-xs text-stone-500">1-2 Guests</span>
+                  </div>
+                  <h3 className="text-base font-bold text-stone-900 mt-2">Deluxe AC Room</h3>
+                  <p className="text-xs text-stone-500 mt-1">Comfortable air-conditioned room with private bath, desk, and TV.</p>
+
+                  <div className="mt-4 space-y-1.5 border-t border-stone-100 pt-3 text-xs">
+                    <div className="flex justify-between py-1 border-b border-stone-50">
+                      <span className="text-stone-500">1 Hour:</span>
+                      <span className="font-semibold text-stone-900">{formatMoney(rates.ac.oneHour)}</span>
+                    </div>
+                    <div className="flex justify-between py-1 border-b border-stone-50">
+                      <span className="text-stone-500">2 Hours:</span>
+                      <span className="font-semibold text-stone-900">{formatMoney(rates.ac.twoHours)}</span>
+                    </div>
+                    <div className="flex justify-between py-1 border-b border-stone-50">
+                      <span className="text-stone-500">3 Hours:</span>
+                      <span className="font-semibold text-stone-900">{formatMoney(rates.ac.threeHours)}</span>
+                    </div>
+                    <div className="flex justify-between pt-1 text-sm font-bold text-emerald-800">
+                      <span>Full Day / Night:</span>
+                      <span>{formatMoney(rates.ac.fullDay)}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleWhatsAppBooking('Deluxe AC Room')}
+                  className="w-full rounded-xl bg-stone-900 py-2.5 text-xs font-semibold text-white hover:bg-stone-800 transition"
+                >
+                  Inquire & Book
+                </button>
+              </div>
+
+              {/* AC King / Suite */}
+              <div className="rounded-2xl border-2 border-amber-300 bg-white p-5 shadow-sm flex flex-col justify-between space-y-4 relative">
+                <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-950 shadow-sm">
+                  Most Popular
+                </div>
+                <div>
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800 border border-amber-200">
+                      Suite / King Size
+                    </span>
+                    <span className="text-xs text-stone-500">King Bed</span>
+                  </div>
+                  <h3 className="text-base font-bold text-stone-900 mt-2">Executive AC Suite</h3>
+                  <p className="text-xs text-stone-500 mt-1">Spacious king-size luxury room with high-powered cooling and lounge area.</p>
+
+                  <div className="mt-4 space-y-1.5 border-t border-stone-100 pt-3 text-xs">
+                    <div className="flex justify-between py-1 border-b border-stone-50">
+                      <span className="text-stone-500">1 Hour:</span>
+                      <span className="font-semibold text-stone-900">{formatMoney(rates.acKing.oneHour)}</span>
+                    </div>
+                    <div className="flex justify-between py-1 border-b border-stone-50">
+                      <span className="text-stone-500">2 Hours:</span>
+                      <span className="font-semibold text-stone-900">{formatMoney(rates.acKing.twoHours)}</span>
+                    </div>
+                    <div className="flex justify-between py-1 border-b border-stone-50">
+                      <span className="text-stone-500">3 Hours:</span>
+                      <span className="font-semibold text-stone-900">{formatMoney(rates.acKing.threeHours)}</span>
+                    </div>
+                    <div className="flex justify-between pt-1 text-sm font-bold text-emerald-800">
+                      <span>Full Day / Night:</span>
+                      <span>{formatMoney(rates.acKing.fullDay)}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleWhatsAppBooking('Executive AC Suite')}
+                  className="w-full rounded-xl bg-amber-900 py-2.5 text-xs font-semibold text-white hover:bg-amber-950 transition"
+                >
+                  Inquire & Book
+                </button>
+              </div>
+
+              {/* Non-AC Standard */}
+              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm flex flex-col justify-between space-y-4">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-stone-700">
+                      Fan Cooled
+                    </span>
+                    <span className="text-xs text-stone-500">Budget Friendly</span>
+                  </div>
+                  <h3 className="text-base font-bold text-stone-900 mt-2">Standard Non-AC</h3>
+                  <p className="text-xs text-stone-500 mt-1">Clean, airy room equipped with ceiling fan, private bathroom, and fresh linens.</p>
+
+                  <div className="mt-4 space-y-1.5 border-t border-stone-100 pt-3 text-xs">
+                    <div className="flex justify-between py-1 border-b border-stone-50">
+                      <span className="text-stone-500">1 Hour:</span>
+                      <span className="font-semibold text-stone-900">{formatMoney(rates.nonAc.oneHour)}</span>
+                    </div>
+                    <div className="flex justify-between py-1 border-b border-stone-50">
+                      <span className="text-stone-500">2 Hours:</span>
+                      <span className="font-semibold text-stone-900">{formatMoney(rates.nonAc.twoHours)}</span>
+                    </div>
+                    <div className="flex justify-between py-1 border-b border-stone-50">
+                      <span className="text-stone-500">3 Hours:</span>
+                      <span className="font-semibold text-stone-900">{formatMoney(rates.nonAc.threeHours)}</span>
+                    </div>
+                    <div className="flex justify-between pt-1 text-sm font-bold text-emerald-800">
+                      <span>Full Day / Night:</span>
+                      <span>{formatMoney(rates.nonAc.fullDay)}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleWhatsAppBooking('Standard Non-AC Room')}
+                  className="w-full rounded-xl bg-stone-900 py-2.5 text-xs font-semibold text-white hover:bg-stone-800 transition"
+                >
+                  Inquire & Book
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* Location & Contact Information */}
         <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
@@ -373,11 +629,11 @@ export function PublicStayPage() {
           <div className="grid gap-4 sm:grid-cols-2 text-sm">
             <div>
               <p className="text-xs text-stone-500 font-semibold uppercase">Address</p>
-              <p className="font-medium text-stone-800 mt-0.5">{property.address || settings.address || 'Contact front desk for directions'}</p>
+              <p className="font-medium text-stone-800 mt-0.5">{listing.address || 'Contact front desk for directions'}</p>
 
-              {(property.latitude && property.longitude) ? (
+              {(listing.latitude && listing.longitude) ? (
                 <a
-                  href={`https://www.google.com/maps?q=${property.latitude},${property.longitude}`}
+                  href={`https://www.google.com/maps?q=${listing.latitude},${listing.longitude}`}
                   target="_blank"
                   rel="noreferrer"
                   className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:underline"
@@ -394,8 +650,8 @@ export function PublicStayPage() {
 
             <div>
               <p className="text-xs text-stone-500 font-semibold uppercase">Front Desk Phone / WhatsApp</p>
-              <p className="font-medium text-stone-800 mt-0.5">{settings.phone || property.phone || 'Available upon request'}</p>
-              <p className="text-xs text-stone-500 mt-1">Check-in: {settings.checkInTime || '14:00'} · Check-out: {settings.checkOutTime || '11:00'}</p>
+              <p className="font-medium text-stone-800 mt-0.5">{listing.phone || 'Available upon request'}</p>
+              <p className="text-xs text-stone-500 mt-1">Check-in: {listing.checkInTime || '14:00'} · Check-out: {listing.checkOutTime || '11:00'}</p>
             </div>
           </div>
         </section>

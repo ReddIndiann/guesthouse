@@ -33,11 +33,27 @@ service cloud.firestore {
       );
     }
 
+    function isOrgAdminFor(orgId) {
+      return hasStaffProfile()
+        && staffDoc().data.userType == 'org_admin'
+        && staffDoc().data.organizationId != null
+        && staffDoc().data.organizationId == orgId;
+    }
+
+    function isOrgAdminOfProperty(propertyId) {
+      return hasStaffProfile()
+        && staffDoc().data.userType == 'org_admin'
+        && staffDoc().data.organizationId != null
+        && exists(/databases/$(database)/documents/properties/$(propertyId))
+        && get(/databases/$(database)/documents/properties/$(propertyId)).data.organizationId == staffDoc().data.organizationId;
+    }
+
     function canAccessProperty(propertyId) {
       return hasStaffProfile() && (
         isSuperAdmin() ||
         staffPropertyId() == propertyId ||
-        (staffDoc().data.accessibleProperties != null && propertyId in staffDoc().data.accessibleProperties)
+        (staffDoc().data.accessibleProperties != null && propertyId in staffDoc().data.accessibleProperties) ||
+        isOrgAdminOfProperty(propertyId)
       );
     }
 
@@ -47,10 +63,6 @@ service cloud.firestore {
 
     function hasPermission(perm) {
       return hasStaffProfile() && (isSuperAdmin() || perm in rolePermissions());
-    }
-
-    function canManageAccess() {
-      return isSuperAdmin() || hasPermission('roles.manage') || hasPermission('groups.manage') || hasPermission('users.create');
     }
 
     function canWriteProperty() {
@@ -75,14 +87,73 @@ service cloud.firestore {
       return isSuperAdmin() || hasPermission('shifts.manage');
     }
 
+    function hasValidInviteForSelf(token, orgId, propId) {
+      let inviteRef = /databases/$(database)/documents/publicInvites/$(token);
+      return isSignedIn()
+        && token is string
+        && exists(inviteRef)
+        && get(inviteRef).data.accepted == false
+        && get(inviteRef).data.organizationId == orgId
+        && get(inviteRef).data.propertyId == propId
+        && request.auth.token.email != null
+        && get(inviteRef).data.contactEmail.lower() == request.auth.token.email.lower();
+    }
+
+    // ── Organizations ──────────────────────────────────────────────────
     match /organizations/{orgId} {
-      allow read: if true; // Allows onboarding invite verification and workspace lookup
-      allow create: if isSignedIn();
-      allow update, delete: if isSuperAdmin() || (
-        hasStaffProfile() && staffDoc().data.organizationId == orgId && staffDoc().data.userType == 'org_admin'
+      // Only super admins and staff belonging to the organization can read it
+      allow read: if isSuperAdmin()
+        || (hasStaffProfile() && staffDoc().data.organizationId == orgId);
+
+      // Super admins can provision directly; public waitlist applicants can submit pending_approval requests
+      allow create: if isSuperAdmin() || (
+        request.resource.data.status == 'pending_approval'
+        && request.resource.data.ownerUid == ''
+        && request.resource.data.plan == 'starter'
+        && request.resource.data.keys().hasAll(['id', 'name', 'slug', 'status', 'contactEmail', 'ownerName', 'createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.contactEmail is string
+        && request.resource.data.contactEmail.size() >= 3
+      );
+
+      // Org admins can update their own org (e.g. propertiesCount, inviteAcceptedAt) without escalating status/plan/quota
+      allow update: if isSuperAdmin() || (
+        isOrgAdminFor(orgId)
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.plan == resource.data.plan
+        && request.resource.data.maxProperties == resource.data.maxProperties
+      );
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // ── Sanitized Public Invites (get by exact unguessable token only) ──
+    match /publicInvites/{token} {
+      allow get: if true;
+      allow list: if isSuperAdmin();
+      allow create, delete: if isSuperAdmin();
+      allow update: if isSuperAdmin() || (
+        isSignedIn()
+        && resource.data.accepted == false
+        && request.resource.data.accepted == true
+        && request.resource.data.acceptedByUid == request.auth.uid
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() == resource.data.contactEmail.lower()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['accepted', 'acceptedAt', 'acceptedByUid'])
       );
     }
 
+    // ── Sanitized Public Stay Listings (never holds Wi-Fi / door codes) ─
+    match /publicProperties/{propertyId} {
+      allow read: if true;
+      allow create: if isSuperAdmin()
+        || (canAccessProperty(propertyId) && (isOrgAdminOfProperty(propertyId) || canWriteProperty()));
+      allow update, delete: if canAccessProperty(propertyId)
+        && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || canWriteProperty());
+    }
+
+    // ── Staff Profiles ─────────────────────────────────────────────────
     match /staff/{uid} {
       allow read: if isSignedIn() && (
         isSuperAdmin() ||
@@ -90,124 +161,183 @@ service cloud.firestore {
         (hasStaffProfile() && staffDoc().data.propertyId == resource.data.propertyId) ||
         (hasStaffProfile() && staffDoc().data.organizationId != null && staffDoc().data.organizationId == resource.data.organizationId)
       );
+
       allow create: if isSignedIn() && (
         isSuperAdmin() ||
+        // Self-creation strictly gated by a valid unaccepted publicInvites/{token}
         (
-          request.auth.uid == uid &&
-          request.resource.data.isSuperAdmin != true &&
-          request.resource.data.userType != 'super_admin'
+          request.auth.uid == uid
+          && request.resource.data.isSuperAdmin != true
+          && request.resource.data.userType == 'org_admin'
+          && request.resource.data.roleId == 'system-admin'
+          && request.resource.data.inviteToken is string
+          && request.resource.data.organizationId is string
+          && request.resource.data.propertyId is string
+          && hasValidInviteForSelf(
+            request.resource.data.inviteToken,
+            request.resource.data.organizationId,
+            request.resource.data.propertyId
+          )
+          && request.resource.data.accessibleProperties == [request.resource.data.propertyId]
         ) ||
+        // Staff managers creating branch staff
         (
-          hasStaffProfile() &&
-          hasPermission('users.create') &&
-          request.resource.data.propertyId == staffPropertyId() &&
-          request.resource.data.isSuperAdmin != true &&
-          request.resource.data.userType != 'super_admin'
+          hasStaffProfile()
+          && hasPermission('users.create')
+          && request.resource.data.propertyId is string
+          && canAccessProperty(request.resource.data.propertyId)
+          && request.resource.data.isSuperAdmin != true
+          && request.resource.data.userType != 'super_admin'
         )
       );
+
       allow update: if isSuperAdmin() || (
-        hasStaffProfile() &&
-        hasPermission('users.assign') &&
-        resource.data.propertyId == staffPropertyId() &&
-        request.resource.data.isSuperAdmin == resource.data.isSuperAdmin &&
-        request.resource.data.userType == resource.data.userType
+        hasStaffProfile()
+        && hasPermission('users.assign')
+        && canAccessProperty(resource.data.propertyId)
+        && request.resource.data.isSuperAdmin == resource.data.isSuperAdmin
+        && request.resource.data.userType == resource.data.userType
+      );
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // ── Properties & Subcollections (private to authenticated staff) ───
+    match /properties/{propertyId} {
+      allow get: if canAccessProperty(propertyId);
+      allow list: if isSuperAdmin() || (
+        hasStaffProfile()
+        && staffDoc().data.userType == 'org_admin'
+        && staffDoc().data.organizationId != null
+        && resource.data.organizationId == staffDoc().data.organizationId
+      );
+      allow create: if isSuperAdmin()
+        || (request.resource.data.organizationId is string && isOrgAdminFor(request.resource.data.organizationId));
+      allow update: if canAccessProperty(propertyId) && (
+        isSuperAdmin()
+        || isOrgAdminOfProperty(propertyId)
+        || hasPermission('rooms.update')
+        || hasPermission('bookings.checkout')
       );
       allow delete: if isSuperAdmin();
     }
 
     match /properties/{propertyId}/roles/{roleId} {
       allow read: if canAccessProperty(propertyId);
-      allow create, update, delete: if canAccessProperty(propertyId)
-        && hasPermission('roles.manage')
-        && (roleId != 'system-admin' || resource == null);
+      allow create: if canAccessProperty(propertyId)
+        && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('roles.manage'));
+      allow update, delete: if canAccessProperty(propertyId)
+        && (isSuperAdmin() || hasPermission('roles.manage'))
+        && roleId != 'system-admin';
     }
 
     match /properties/{propertyId}/groups/{groupId} {
       allow read: if canAccessProperty(propertyId);
       allow create, update, delete: if canAccessProperty(propertyId)
-        && hasPermission('groups.manage');
+        && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('groups.manage'));
     }
 
     match /properties/{propertyId}/rooms/{document=**} {
-      allow read: if true; // Public guest stay page displays room categories and availability count
-      allow write: if canAccessProperty(propertyId) && canWriteProperty();
+      allow read: if canAccessProperty(propertyId);
+      allow write: if canAccessProperty(propertyId) && (canWriteProperty() || isOrgAdminOfProperty(propertyId));
     }
 
     match /properties/{propertyId}/guests/{document=**} {
-      allow read: if canAccessProperty(propertyId) && hasPermission('guests.view');
-      allow write: if canAccessProperty(propertyId) && canWriteProperty();
+      allow read: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('guests.view'));
+      allow write: if canAccessProperty(propertyId) && (canWriteProperty() || isOrgAdminOfProperty(propertyId));
     }
 
     match /properties/{propertyId}/bookings/{document=**} {
-      allow read: if canAccessProperty(propertyId) && hasPermission('bookings.view');
-      allow write: if canAccessProperty(propertyId) && canWriteProperty();
+      allow read: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('bookings.view'));
+      allow write: if canAccessProperty(propertyId) && (canWriteProperty() || isOrgAdminOfProperty(propertyId));
     }
 
     match /properties/{propertyId}/communications/{document=**} {
-      allow read: if canAccessProperty(propertyId) && hasPermission('guests.view');
-      allow create: if canAccessProperty(propertyId) && hasPermission('bookings.create');
+      allow read: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('guests.view'));
+      allow create: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('bookings.create'));
       allow update, delete: if false;
     }
 
     match /properties/{propertyId}/messageTemplates/{document=**} {
-      allow read: if canAccessProperty(propertyId) && hasPermission('guests.view');
-      allow create, update, delete: if canAccessProperty(propertyId) && hasPermission('bookings.create');
+      allow read: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('guests.view'));
+      allow create, update, delete: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('bookings.create'));
     }
 
     match /properties/{propertyId}/housekeepingTasks/{document=**} {
-      allow read: if canAccessProperty(propertyId) && hasPermission('housekeeping.view');
-      allow write: if canAccessProperty(propertyId) && canManageHousekeeping();
+      allow read: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('housekeeping.view'));
+      allow write: if canAccessProperty(propertyId) && (canManageHousekeeping() || isOrgAdminOfProperty(propertyId) || hasPermission('bookings.checkout'));
     }
 
     match /properties/{propertyId}/maintenanceTickets/{document=**} {
-      allow read: if canAccessProperty(propertyId) && hasPermission('housekeeping.view');
-      allow write: if canAccessProperty(propertyId) && canManageHousekeeping();
+      allow read: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('housekeeping.view'));
+      allow write: if canAccessProperty(propertyId) && (canManageHousekeeping() || isOrgAdminOfProperty(propertyId));
     }
 
     match /properties/{propertyId}/activityLog/{document=**} {
-      allow read: if canAccessProperty(propertyId) && hasPermission('audit.view');
-      allow create: if canAccessProperty(propertyId) && canWriteProperty();
+      allow read: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('audit.view'));
+      allow create: if canAccessProperty(propertyId) && (canWriteProperty() || isOrgAdminOfProperty(propertyId));
       allow update, delete: if false;
     }
 
     match /properties/{propertyId}/shifts/{document=**} {
-      allow read: if canAccessProperty(propertyId) && (hasPermission('audit.view') || canManageShifts());
-      allow write: if canAccessProperty(propertyId) && canManageShifts();
+      allow read: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('audit.view') || canManageShifts());
+      allow write: if canAccessProperty(propertyId) && (canManageShifts() || isOrgAdminOfProperty(propertyId));
     }
 
     match /properties/{propertyId}/nightAudits/{document=**} {
-      allow read: if canAccessProperty(propertyId) && hasPermission('reports.view');
-      allow create: if canAccessProperty(propertyId) && hasPermission('reports.view');
+      allow read: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('reports.view'));
+      allow create: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('reports.view'));
       allow update, delete: if false;
     }
 
     match /properties/{propertyId}/expenses/{document=**} {
-      allow read: if canAccessProperty(propertyId) && (hasPermission('reports.view') || canManageShifts());
-      allow create: if canAccessProperty(propertyId) && canWriteProperty();
-      allow update, delete: if canAccessProperty(propertyId) && (isSuperAdmin() || hasPermission('shifts.manage'));
+      allow read: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('reports.view') || canManageShifts());
+      allow create: if canAccessProperty(propertyId) && (canWriteProperty() || isOrgAdminOfProperty(propertyId));
+      allow update, delete: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('shifts.manage'));
     }
 
-    match /properties/{propertyId} {
-      allow read: if true; // Public stay page needs property details and rates
-      allow write: if canAccessProperty(propertyId) && (isSuperAdmin() || hasPermission('rooms.update'));
-    }
-
+    // ── Guest Public Folios (get by exact unguessable token only) ──────
     match /publicFolios/{token} {
-      allow read: if true;
-      allow write: if hasStaffProfile() && canWriteProperty();
-      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['feedbackSubmitted'])
-        && request.resource.data.feedbackSubmitted == true;
+      allow get: if true;
+      allow list: if false;
+      allow create: if hasStaffProfile()
+        && request.resource.data.propertyId is string
+        && canAccessProperty(request.resource.data.propertyId)
+        && (canWriteProperty() || isOrgAdminOfProperty(request.resource.data.propertyId));
+      allow update: if (
+        hasStaffProfile()
+        && resource.data.propertyId is string
+        && canAccessProperty(resource.data.propertyId)
+        && (canWriteProperty() || isOrgAdminOfProperty(resource.data.propertyId))
+      ) || (
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['feedbackSubmitted'])
+        && request.resource.data.feedbackSubmitted == true
+      );
+      allow delete: if hasStaffProfile()
+        && resource.data.propertyId is string
+        && canAccessProperty(resource.data.propertyId)
+        && (canWriteProperty() || isOrgAdminOfProperty(resource.data.propertyId));
     }
 
+    // ── Public Suggestion Forms (get by exact unguessable token only) ──
     match /publicSuggestionForms/{token} {
-      allow read: if true;
-      allow write: if hasStaffProfile() && hasPermission('rooms.update');
+      allow get: if true;
+      allow list: if false;
+      allow create: if hasStaffProfile()
+        && request.resource.data.propertyId is string
+        && canAccessProperty(request.resource.data.propertyId)
+        && (isSuperAdmin() || isOrgAdminOfProperty(request.resource.data.propertyId) || hasPermission('rooms.update') || hasPermission('bookings.checkout'));
+      allow update, delete: if hasStaffProfile()
+        && resource.data.propertyId is string
+        && canAccessProperty(resource.data.propertyId)
+        && (isSuperAdmin() || isOrgAdminOfProperty(resource.data.propertyId) || hasPermission('rooms.update') || hasPermission('bookings.checkout'));
     }
 
+    // ── Guest Suggestions ──────────────────────────────────────────────
     match /guestSuggestions/{suggestionId} {
       allow read: if hasStaffProfile()
-        && resource.data.propertyId == staffPropertyId()
-        && hasPermission('guests.view');
+        && canAccessProperty(resource.data.propertyId)
+        && (isSuperAdmin() || isOrgAdminOfProperty(resource.data.propertyId) || hasPermission('guests.view'));
       allow create: if request.resource.data.keys().hasAll(['token', 'propertyId', 'propertyName', 'message', 'createdAt'])
         && request.resource.data.message is string
         && request.resource.data.message.size() >= 1
@@ -218,8 +348,8 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/publicSuggestionForms/$(request.resource.data.token)).data.propertyId
           == request.resource.data.propertyId;
       allow update: if hasStaffProfile()
-        && resource.data.propertyId == staffPropertyId()
-        && hasPermission('guests.view')
+        && canAccessProperty(resource.data.propertyId)
+        && (isSuperAdmin() || isOrgAdminOfProperty(resource.data.propertyId) || hasPermission('guests.view'))
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
       allow delete: if false;
     }

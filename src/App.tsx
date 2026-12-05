@@ -1,8 +1,11 @@
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { ProtectedRoute } from './components/auth/ProtectedRoute'
+import { PendingApprovalScreen } from './components/auth/PendingApprovalScreen'
+import { OrgStatusScreen } from './components/auth/OrgStatusScreen'
+import { LoadingScreen } from './components/ui/LoadingScreen'
 import { AppLayout } from './components/layout/AppLayout'
 import { AuthProvider } from './context/AuthContext'
-import { TenantProvider } from './context/TenantContext'
+import { TenantProvider, useTenant } from './context/TenantContext'
 import { RbacProvider, useRbac } from './context/RbacContext'
 import { GuestplaceProvider } from './context/GuestplaceContext'
 import { OperationsProvider } from './context/OperationsContext'
@@ -40,10 +43,39 @@ function ReportsGuard() {
   return <ReportsPage />
 }
 
+function TenantStatusGate() {
+  const { organization, orgLoading, isSuperAdmin, isPendingApproval, isSuspended, isRejected } =
+    useTenant()
+
+  if (orgLoading) {
+    return <LoadingScreen message="Loading workspace…" />
+  }
+
+  if (!isSuperAdmin) {
+    if (isPendingApproval) {
+      return <PendingApprovalScreen />
+    }
+    if (isSuspended) {
+      return <OrgStatusScreen status="suspended" organizationName={organization?.name} />
+    }
+    if (isRejected) {
+      return (
+        <OrgStatusScreen
+          status="rejected"
+          organizationName={organization?.name}
+          reason={organization?.rejectionReason}
+        />
+      )
+    }
+  }
+
+  return <Outlet />
+}
+
 function TenantShell() {
   return (
     <TenantProvider>
-      <Outlet />
+      <TenantStatusGate />
     </TenantProvider>
   )
 }

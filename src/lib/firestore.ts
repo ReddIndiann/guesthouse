@@ -21,13 +21,18 @@ import { seedDefaultRoles, ensureSystemAdminRole } from './accessControl'
 import type { StaffProfile } from '../types/auth'
 import { SYSTEM_ADMIN_ROLE_ID } from '../types/auth'
 import type { Booking, BranchExpense, Communication, Guest, HousekeepingChecklistItem, MessageTemplate, MessageTemplateInput, MoMoProvider, NewBookingInput, NewCommunicationInput, PaymentMethod, PropertySettings, Room, RoomInput, RoomStatus } from '../types'
-import { DEFAULT_HOUSEKEEPING_CHECKLIST } from '../types'
-import { DEFAULT_PROPERTY_SETTINGS } from '../types'
+import {
+  DEFAULT_AIRBNB_RATES,
+  DEFAULT_HOUSEKEEPING_CHECKLIST,
+  DEFAULT_HOTEL_RATES,
+  DEFAULT_PROPERTY_SETTINGS,
+} from '../types'
 import { hasRoomConflict, normalizeBooking, normalizePayment } from '../utils/bookings'
 import { getDefaultMessageTemplates } from '../utils/communications'
 import { computeBookingSlot } from '../utils/datetime'
 import { todayISO } from '../utils/dates'
 import { calculateBookingTotal, mergePropertyRates, roomHasAirConditioning } from '../utils/pricing'
+import { syncPublicPropertyListing } from './publicListings'
 import { db } from './firebase'
 
 type PropertyCollection = 'rooms' | 'guests' | 'bookings' | 'communications' | 'messageTemplates' | 'expenses'
@@ -65,6 +70,8 @@ function normalizePropertySettings(partial?: Partial<PropertySettings>): Propert
     ...DEFAULT_PROPERTY_SETTINGS,
     ...partial,
     rates: mergePropertyRates(partial?.rates),
+    hotelRates: { ...DEFAULT_HOTEL_RATES, ...partial?.hotelRates },
+    airbnbRates: { ...DEFAULT_AIRBNB_RATES, ...partial?.airbnbRates },
   }
 }
 
@@ -226,7 +233,22 @@ export async function updatePropertySettings(
   propertyId: string,
   settings: PropertySettings,
 ): Promise<void> {
-  await setDoc(propertyDoc(propertyId), { settings }, { merge: true })
+  await setDoc(
+    propertyDoc(propertyId),
+    {
+      name: settings.name,
+      address: settings.address,
+      phone: settings.phone,
+      settings,
+    },
+    { merge: true },
+  )
+  await syncPublicPropertyListing(propertyId, {
+    name: settings.name,
+    address: settings.address,
+    phone: settings.phone,
+    settings,
+  })
 }
 
 export function subscribeToCommunications(
@@ -371,6 +393,11 @@ export async function createRoomRecord(propertyId: string, input: RoomInput): Pr
     hasAirConditioning: input.hasAirConditioning,
     capacity: input.capacity,
     amenities: input.amenities,
+    ...(input.unitCategory ? { unitCategory: input.unitCategory } : {}),
+    ...(input.doorCode?.trim() ? { doorCode: input.doorCode.trim() } : {}),
+    ...(input.nightlyPrice !== undefined && input.nightlyPrice > 0
+      ? { nightlyPrice: input.nightlyPrice }
+      : {}),
   })
   return ref.id
 }
@@ -387,6 +414,12 @@ export async function updateRoomRecord(
     hasAirConditioning: input.hasAirConditioning,
     capacity: input.capacity,
     amenities: input.amenities,
+    unitCategory: input.unitCategory ? input.unitCategory : deleteField(),
+    doorCode: input.doorCode?.trim() ? input.doorCode.trim() : deleteField(),
+    nightlyPrice:
+      input.nightlyPrice !== undefined && input.nightlyPrice > 0
+        ? input.nightlyPrice
+        : deleteField(),
     pricePerNight: deleteField(),
   })
 }
@@ -538,6 +571,9 @@ export async function createBookingRecord(
     hours: input.hours,
     checkIn: slot.checkIn,
     checkOut: slot.checkOut,
+    nights: input.nights,
+    cleaningFee: input.cleaningFee,
+    propertySettings: settings,
   })
   const amountPaid = Math.min(Math.max(0, input.amountPaid ?? 0), totalAmount)
   const payment = normalizePayment(totalAmount, amountPaid)
@@ -558,6 +594,9 @@ export async function createBookingRecord(
     checkOutTime: slot.checkOutTime,
     rateType: input.rateType,
     ...(input.rateType === 'per_hour' && input.hours ? { hours: input.hours } : {}),
+    ...(input.nights ? { nights: input.nights } : {}),
+    ...(input.cleaningFee !== undefined ? { cleaningFee: input.cleaningFee } : {}),
+    ...(input.doorCode ? { doorCode: input.doorCode } : {}),
     status: walkIn ? 'checked_in' : 'confirmed',
     baseAmount: totalAmount,
     totalAmount,

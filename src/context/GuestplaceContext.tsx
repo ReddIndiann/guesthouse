@@ -4,12 +4,15 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
 import { useAuth } from './AuthContext'
+import { useRbac } from './RbacContext'
 import { useTenant } from './TenantContext'
 import { logActivity } from '../lib/operations'
+import { syncPublicPropertyListing } from '../lib/publicListings'
 import {
   cancelBookingRecord,
   checkInBooking,
@@ -107,11 +110,21 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
     room: Room
   } | null>(null)
   const [settings, setSettings] = useState<PropertySettings>(DEFAULT_PROPERTY_SETTINGS)
+  const [bookingsLoaded, setBookingsLoaded] = useState(false)
+  const [settingsLoaded, setSettingsLoaded] = useState(false)
+  const [roomsLoaded, setRoomsLoaded] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const lastPublicSyncSigRef = useRef<string>('')
 
-  const { currentPropertyId } = useTenant()
+  const { currentPropertyId, currentProperty, isSuperAdmin, isOrgAdmin } = useTenant()
+  const { can, loading: rbacLoading } = useRbac()
   const propertyId = currentPropertyId || profile?.propertyId
+
+  const canViewGuests = isSuperAdmin || isOrgAdmin || can('guests.view')
+  const canViewBookings = isSuperAdmin || isOrgAdmin || can('bookings.view')
+  const canCreateBookings = isSuperAdmin || isOrgAdmin || can('bookings.create')
+  const canUpdateRoomStatus = isSuperAdmin || isOrgAdmin || can('rooms.updateStatus') || can('rooms.update')
 
   useEffect(() => {
     if (!propertyId) {
@@ -121,13 +134,24 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
       setCommunications([])
       setMessageTemplates([])
       setSuggestions([])
+      setBookingsLoaded(false)
+      setSettingsLoaded(false)
+      setRoomsLoaded(false)
       setLoading(!profile)
+      return
+    }
+
+    if (rbacLoading) {
       return
     }
 
     let ready = false
     setLoading(true)
     setError(null)
+    setBookingsLoaded(false)
+    setSettingsLoaded(false)
+    setRoomsLoaded(false)
+    lastPublicSyncSigRef.current = ''
 
     const markReady = () => {
       if (!ready) {
@@ -136,41 +160,138 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    const handleError = (err: Error) => {
+    const handleFatalError = (err: Error) => {
       setError(err.message)
       markReady()
     }
 
-    const unsubRooms = subscribeToRooms(propertyId, (data) => {
-      setRooms(data)
-      markReady()
-    }, handleError)
-    const unsubGuests = subscribeToGuests(propertyId, setGuests, handleError)
-    const unsubBookings = subscribeToBookings(propertyId, setBookings, handleError)
-    const unsubCommunications = subscribeToCommunications(propertyId, setCommunications, handleError)
-    const unsubTemplates = subscribeToMessageTemplates(propertyId, setMessageTemplates, handleError)
-    const unsubSuggestions = subscribeToSuggestions(propertyId, setSuggestions, handleError)
-    const unsubSettings = subscribeToPropertySettings(propertyId, setSettings, handleError)
+    const handleSecondaryError = (label: string) => (err: Error) => {
+      console.warn(`[GuestplaceContext] ${label} subscription failed:`, err.message)
+    }
+
+    const unsubs: Array<() => void> = []
+
+    unsubs.push(
+      subscribeToRooms(
+        propertyId,
+        (data) => {
+          setRooms(data)
+          setRoomsLoaded(true)
+          markReady()
+        },
+        handleFatalError,
+      ),
+    )
+
+    unsubs.push(
+      subscribeToPropertySettings(
+        propertyId,
+        (data) => {
+          setSettings(data)
+          setSettingsLoaded(true)
+        },
+        handleFatalError,
+      ),
+    )
+
+    if (canViewGuests) {
+      unsubs.push(subscribeToGuests(propertyId, setGuests, handleSecondaryError('guests')))
+      unsubs.push(
+        subscribeToCommunications(
+          propertyId,
+          setCommunications,
+          handleSecondaryError('communications'),
+        ),
+      )
+      unsubs.push(
+        subscribeToMessageTemplates(
+          propertyId,
+          setMessageTemplates,
+          handleSecondaryError('messageTemplates'),
+        ),
+      )
+      unsubs.push(
+        subscribeToSuggestions(propertyId, setSuggestions, handleSecondaryError('suggestions')),
+      )
+    } else {
+      setGuests([])
+      setCommunications([])
+      setMessageTemplates([])
+      setSuggestions([])
+    }
+
+    if (canViewBookings) {
+      unsubs.push(
+        subscribeToBookings(
+          propertyId,
+          (data) => {
+            setBookings(data)
+            setBookingsLoaded(true)
+          },
+          handleSecondaryError('bookings'),
+        ),
+      )
+    } else {
+      setBookings([])
+      setBookingsLoaded(false)
+    }
 
     return () => {
-      unsubRooms()
-      unsubGuests()
-      unsubBookings()
-      unsubCommunications()
-      unsubTemplates()
-      unsubSuggestions()
-      unsubSettings()
+      for (const unsub of unsubs) unsub()
     }
-  }, [propertyId, profile])
+  }, [propertyId, profile, rbacLoading, canViewGuests, canViewBookings])
 
   useEffect(() => {
     applyThemeToDocument(settings.accentColor, settings.colorThemeId)
   }, [settings.accentColor, settings.colorThemeId])
 
   useEffect(() => {
-    if (!propertyId) return
+    if (!propertyId || rbacLoading || !canCreateBookings) return
     ensureDefaultMessageTemplates(propertyId).catch(console.error)
-  }, [propertyId])
+  }, [propertyId, rbacLoading, canCreateBookings])
+
+  // Keep sanitized `publicProperties/{propertyId}` in sync with live settings & room availability
+  useEffect(() => {
+    if (!propertyId || !roomsLoaded || !settingsLoaded || !canUpdateRoomStatus) return
+
+    const syncPayload = {
+      name: currentProperty?.name || settings.name,
+      code: currentProperty?.code,
+      address: currentProperty?.address || settings.address,
+      phone: currentProperty?.phone || settings.phone,
+      imageUrl: currentProperty?.imageUrl,
+      latitude: currentProperty?.latitude,
+      longitude: currentProperty?.longitude,
+      settings,
+      rooms,
+    }
+    const sig = JSON.stringify({
+      propertyId,
+      name: syncPayload.name,
+      code: syncPayload.code,
+      address: syncPayload.address,
+      phone: syncPayload.phone,
+      imageUrl: syncPayload.imageUrl,
+      latitude: syncPayload.latitude,
+      longitude: syncPayload.longitude,
+      propertyType: settings.propertyType,
+      checkInTime: settings.checkInTime,
+      checkOutTime: settings.checkOutTime,
+      rates: settings.rates,
+      hotelRates: settings.hotelRates,
+      airbnbRates: settings.airbnbRates,
+      avail: rooms
+        .filter((r) => r.status === 'available')
+        .map((r) => [r.id, r.number, r.capacity, r.type, r.nightlyPrice, r.amenities]),
+      total: rooms.length,
+    })
+
+    if (lastPublicSyncSigRef.current === sig) return
+    lastPublicSyncSigRef.current = sig
+    syncPublicPropertyListing(propertyId, syncPayload).catch((err) => {
+      console.warn('[GuestplaceContext] Failed to sync public listing:', err)
+    })
+  }, [propertyId, currentProperty, rooms, settings, roomsLoaded, settingsLoaded, canUpdateRoomStatus])
 
   const getGuest = useCallback((id: string) => guests.find((g) => g.id === id), [guests])
   const getRoom = useCallback((id: string) => rooms.find((r) => r.id === id), [rooms])
@@ -278,7 +399,25 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
       const guest = booking ? guests.find((g) => g.id === booking.guestId) : undefined
       if (!booking || !room || !guest) return
       await checkOutBooking(propertyId, bookingId, booking.roomId, settlement)
-      await preparePostCheckoutFeedback(propertyId, booking, guest, room, settings).catch(
+      const nextAmountPaid =
+        settlement && settlement.amountCollected > 0
+          ? booking.amountPaid + settlement.amountCollected
+          : booking.amountPaid
+      const settledBooking: Booking = {
+        ...booking,
+        status: 'checked_out',
+        checkOut: todayISO(),
+        amountPaid: nextAmountPaid,
+        paymentStatus:
+          nextAmountPaid >= booking.totalAmount
+            ? 'paid'
+            : nextAmountPaid > 0
+              ? 'partial'
+              : booking.paymentStatus,
+        ...(settlement?.paymentMethod ? { paymentMethod: settlement.paymentMethod } : {}),
+        ...(settlement?.paymentReference ? { paymentReference: settlement.paymentReference } : {}),
+      }
+      await preparePostCheckoutFeedback(propertyId, settledBooking, guest, room, settings).catch(
         console.error,
       )
       const settlementDetails =
@@ -301,7 +440,7 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
 
   // Auto-heal rooms stuck in 'reserved' status if they have no confirmed booking checking in today
   useEffect(() => {
-    if (!propertyId || rooms.length === 0) return
+    if (!propertyId || !roomsLoaded || !bookingsLoaded || !canUpdateRoomStatus || rooms.length === 0) return
     const today = todayISO()
     const stuckReservedRooms = rooms.filter((r) => {
       if (r.status !== 'reserved') return false
@@ -314,7 +453,7 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
     for (const r of stuckReservedRooms) {
       updateRoomStatusDb(propertyId, r.id, 'available').catch(console.error)
     }
-  }, [propertyId, rooms, bookings])
+  }, [propertyId, rooms, bookings, roomsLoaded, bookingsLoaded, canUpdateRoomStatus])
 
   const createBooking = useCallback(
     async (input: NewBookingInput) => {

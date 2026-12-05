@@ -1,17 +1,18 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
-import { getOrganizationByInviteToken, acceptOrganizationInvite } from '../lib/tenants'
-import type { Organization, PropertyItem } from '../types/tenant'
+import { useAuth } from '../context/AuthContext'
+import { getPublicInvite, acceptOrganizationInvite } from '../lib/tenants'
+import type { PublicInvite } from '../types/tenant'
 import { PropertyTypeIcon, getPropertyTypeLabel } from '../components/ui/PropertyTypeIcon'
 
 export function InviteAcceptancePage() {
   const { token } = useParams<{ token: string }>()
   const navigate = useNavigate()
+  const { refreshProfile } = useAuth()
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [org, setOrg] = useState<Organization | null>(null)
-  const [property, setProperty] = useState<PropertyItem | null>(null)
+  const [invite, setInvite] = useState<PublicInvite | null>(null)
 
   // Form state
   const [displayName, setDisplayName] = useState('')
@@ -29,11 +30,10 @@ export function InviteAcceptancePage() {
       return
     }
 
-    getOrganizationByInviteToken(token)
-      .then(({ org: loadedOrg, property: loadedProp }) => {
-        setOrg(loadedOrg)
-        if (loadedProp) setProperty(loadedProp)
-        setDisplayName(loadedOrg.ownerName || '')
+    getPublicInvite(token)
+      .then((loadedInvite) => {
+        setInvite(loadedInvite)
+        setDisplayName(loadedInvite.ownerName || '')
         setLoading(false)
       })
       .catch((err) => {
@@ -66,10 +66,11 @@ export function InviteAcceptancePage() {
     setSubmitting(true)
     try {
       await acceptOrganizationInvite(token, password, displayName)
+      await refreshProfile()
       setSuccess(true)
       setTimeout(() => {
         navigate('/', { replace: true })
-      }, 1500)
+      }, 1000)
     } catch (err: any) {
       const msg = err?.message || 'Failed to complete registration.'
       if (err?.code === 'auth/email-already-in-use') {
@@ -96,7 +97,7 @@ export function InviteAcceptancePage() {
   }
 
   // Error / Invalid Token state
-  if (error || !org) {
+  if (error || !invite) {
     return (
       <div className="min-h-screen bg-[var(--color-cream)] flex flex-col items-center justify-center p-4">
         <div className="w-full max-w-md rounded-2xl border border-[var(--color-line)] bg-white p-8 text-center shadow-sm space-y-4">
@@ -125,7 +126,7 @@ export function InviteAcceptancePage() {
   }
 
   // Already accepted
-  if (org.inviteAcceptedAt && org.ownerUid) {
+  if (invite.accepted && invite.acceptedByUid) {
     return (
       <div className="min-h-screen bg-[var(--color-cream)] flex flex-col items-center justify-center p-4">
         <div className="w-full max-w-md rounded-2xl border border-[var(--color-line)] bg-white p-8 text-center shadow-sm space-y-4">
@@ -136,7 +137,7 @@ export function InviteAcceptancePage() {
           </div>
           <h2 className="text-lg font-semibold text-[var(--color-ink)]">Workspace already activated</h2>
           <p className="text-xs text-[var(--color-muted)] leading-relaxed">
-            The workspace for <strong className="text-[var(--color-ink)]">{org.name}</strong> has already been claimed and activated.
+            The workspace for <strong className="text-[var(--color-ink)]">{invite.organizationName}</strong> has already been claimed and activated.
           </p>
           <div className="pt-2">
             <Link
@@ -173,7 +174,7 @@ export function InviteAcceptancePage() {
             ✓ Invitation Verified
           </div>
           <h1 className="text-xl font-bold text-[var(--color-ink)]">
-            Welcome to {org.name}
+            Welcome to {invite.organizationName}
           </h1>
           <p className="text-xs text-[var(--color-muted)]">
             Your workspace has been approved. Complete your administrator profile and choose a password to gain instant access.
@@ -182,38 +183,38 @@ export function InviteAcceptancePage() {
 
         {/* Property Summary Pill Box */}
         <div className="rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)] p-4 space-y-2">
-          {property?.name && (
+          {invite.propertyName && (
             <div className="flex items-center justify-between text-xs">
               <span className="text-[var(--color-muted)]">Initial Branch</span>
-              <span className="font-medium text-[var(--color-ink)]">{property.name}</span>
+              <span className="font-medium text-[var(--color-ink)]">{invite.propertyName}</span>
             </div>
           )}
 
           <div className="flex items-center justify-between text-xs">
             <span className="text-[var(--color-muted)]">Property Type</span>
             <span className="font-medium text-[var(--color-ink)] inline-flex items-center gap-1.5">
-              <PropertyTypeIcon type={org.propertyType} className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-              <span>{getPropertyTypeLabel(org.propertyType)}</span>
+              <PropertyTypeIcon type={invite.propertyType} className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+              <span>{getPropertyTypeLabel(invite.propertyType)}</span>
             </span>
           </div>
 
-          {org.location && (
+          {invite.location && (
             <div className="flex items-center justify-between text-xs">
               <span className="text-[var(--color-muted)]">Location</span>
-              <span className="font-medium text-[var(--color-ink)]">{org.location}</span>
+              <span className="font-medium text-[var(--color-ink)]">{invite.location}</span>
             </div>
           )}
 
-          {org.unitsRange && (
+          {invite.unitsRange && (
             <div className="flex items-center justify-between text-xs">
               <span className="text-[var(--color-muted)]">Target Units</span>
-              <span className="font-medium text-[var(--color-ink)]">{org.unitsRange}</span>
+              <span className="font-medium text-[var(--color-ink)]">{invite.unitsRange}</span>
             </div>
           )}
 
           <div className="flex items-center justify-between text-xs pt-1 border-t border-[var(--color-line)]">
             <span className="text-[var(--color-muted)]">Administrator Email</span>
-            <span className="font-mono text-[var(--color-ink)] font-medium">{org.contactEmail}</span>
+            <span className="font-mono text-[var(--color-ink)] font-medium">{invite.contactEmail}</span>
           </div>
         </div>
 

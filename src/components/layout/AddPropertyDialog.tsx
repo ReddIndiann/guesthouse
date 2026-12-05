@@ -11,7 +11,9 @@ interface AddPropertyDialogProps {
 }
 
 export function AddPropertyDialog({ open, onClose }: AddPropertyDialogProps) {
-  const { addProperty } = useTenant()
+  const { addProperty, organization, properties, isSuperAdmin } = useTenant()
+  const maxProperties = organization?.maxProperties ?? 1
+  const atBranchQuota = !isSuperAdmin && Boolean(organization) && properties.length >= maxProperties
   const [name, setName] = useState('')
   const [propertyType, setPropertyType] = useState<'hotel' | 'guesthouse' | 'airbnb' | 'resort'>('guesthouse')
   const [code, setCode] = useState('')
@@ -122,6 +124,7 @@ export function AddPropertyDialog({ open, onClose }: AddPropertyDialogProps) {
             <h2 className="text-lg font-bold text-[var(--color-ink)]">Add New Property / Branch</h2>
             <p className="text-xs text-[var(--color-muted)] mt-0.5">
               Create a new branch under your organization
+              {organization ? ` · Branches used: ${properties.length} / ${maxProperties}` : ''}
             </p>
           </div>
           <button
@@ -372,6 +375,14 @@ export function AddPropertyDialog({ open, onClose }: AddPropertyDialogProps) {
             </div>
           </div>
 
+          {atBranchQuota && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              You have reached your plan limit of {maxProperties}{' '}
+              {maxProperties === 1 ? 'branch' : 'branches'}. Contact your platform administrator to
+              increase your quota.
+            </div>
+          )}
+
           <div className="flex items-center justify-end gap-2 pt-4 border-t border-[var(--color-line)]">
             <button
               type="button"
@@ -382,7 +393,7 @@ export function AddPropertyDialog({ open, onClose }: AddPropertyDialogProps) {
             </button>
             <button
               type="submit"
-              disabled={submitting || !name.trim()}
+              disabled={submitting || !name.trim() || atBranchQuota}
               className="rounded-xl bg-[var(--color-accent)] px-5 py-2 text-sm font-semibold text-white shadow-sm hover:opacity-95 disabled:opacity-50 transition flex items-center gap-2"
             >
               {submitting ? (

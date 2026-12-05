@@ -3,7 +3,7 @@ import type { Organization, OrganizationPlan, OrganizationStatus } from '../../t
 import {
   activateOrganization,
   approveOrganization,
-  generateOrRefreshInviteToken,
+  ensureOrgInviteToken,
   rejectOrganization,
   suspendOrganization,
   updateOrganizationPlanAndQuota,
@@ -102,12 +102,9 @@ export function AdminOrgsTab({ organizations, adminUid, initialFilter = 'all' }:
     setActionError(null)
     setProcessingId(org.id)
     try {
-      let token = org.inviteToken
-      if (!token) {
-        token = await generateOrRefreshInviteToken(org.id)
-      }
+      const token = await ensureOrgInviteToken(org.id)
       setInviteModalData({
-        org,
+        org: { ...org, inviteToken: token },
         token,
         isNewApproval: false,
       })

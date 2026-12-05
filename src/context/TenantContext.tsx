@@ -10,8 +10,9 @@ import {
 import { useAuth } from './AuthContext'
 import {
   createOrgProperty,
-  getOrganization,
   subscribeToOrgProperties,
+  subscribeToOrganization,
+  subscribeToPropertiesByIds,
 } from '../lib/tenants'
 import type { CreatePropertyInput, Organization, PropertyItem } from '../types/tenant'
 
@@ -23,9 +24,12 @@ interface TenantContextValue {
   setCurrentPropertyId: (id: string) => void
   addProperty: (input: CreatePropertyInput) => Promise<string>
   loading: boolean
+  orgLoading: boolean
   isSuperAdmin: boolean
   isOrgAdmin: boolean
   isPendingApproval: boolean
+  isSuspended: boolean
+  isRejected: boolean
 }
 
 const TenantContext = createContext<TenantContextValue | null>(null)
@@ -33,8 +37,9 @@ const TenantContext = createContext<TenantContextValue | null>(null)
 const STORAGE_KEY = 'guestplace_active_property_id'
 
 export function TenantProvider({ children }: { children: ReactNode }) {
-  const { profile } = useAuth()
+  const { profile, refreshProfile } = useAuth()
   const [organization, setOrganization] = useState<Organization | null>(null)
+  const [orgLoading, setOrgLoading] = useState<boolean>(Boolean(profile?.organizationId))
   const [properties, setProperties] = useState<PropertyItem[]>([])
   const [currentPropertyId, setCurrentPropertyIdState] = useState<string>(() => {
     return localStorage.getItem(STORAGE_KEY) || profile?.propertyId || ''
@@ -44,26 +49,31 @@ export function TenantProvider({ children }: { children: ReactNode }) {
   const isSuperAdmin = Boolean(profile?.isSuperAdmin || profile?.userType === 'super_admin')
   const isOrgAdmin = Boolean(profile?.userType === 'org_admin' || isSuperAdmin)
   const isPendingApproval = Boolean(profile?.pendingApproval || organization?.status === 'pending_approval')
+  const isSuspended = Boolean(!isSuperAdmin && organization?.status === 'suspended')
+  const isRejected = Boolean(!isSuperAdmin && organization?.status === 'rejected')
 
-  // Load organization if user belongs to one
+  // Subscribe to organization in real time so suspension/plan updates take effect immediately
   useEffect(() => {
     if (!profile?.organizationId) {
       setOrganization(null)
+      setOrgLoading(false)
       return
     }
 
-    let isMounted = true
-    getOrganization(profile.organizationId)
-      .then((org) => {
-        if (isMounted) setOrganization(org)
-      })
-      .catch((err) => {
-        console.error('Failed to load organization:', err)
-      })
+    setOrgLoading(true)
+    const unsub = subscribeToOrganization(
+      profile.organizationId,
+      (org) => {
+        setOrganization(org)
+        setOrgLoading(false)
+      },
+      (err) => {
+        console.error('Failed to subscribe to organization:', err)
+        setOrgLoading(false)
+      },
+    )
 
-    return () => {
-      isMounted = false
-    }
+    return unsub
   }, [profile?.organizationId])
 
   // Subscribe to properties for this organization
@@ -74,7 +84,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       return
     }
 
-    if (profile.organizationId) {
+    if (profile.organizationId && isOrgAdmin) {
       const unsub = subscribeToOrgProperties(
         profile.organizationId,
         (items) => {
@@ -89,19 +99,44 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       return unsub
     }
 
-    // Fallback for single-property instances without an organization record
-    if (profile.propertyId) {
-      setProperties([
-        {
-          id: profile.propertyId,
-          organizationId: 'default',
-          name: 'Main Property',
-          createdAt: profile.createdAt,
+    const allowedIds = Array.from(
+      new Set([
+        ...(profile.propertyId ? [profile.propertyId] : []),
+        ...(Array.isArray(profile.accessibleProperties) ? profile.accessibleProperties : []),
+      ]),
+    )
+
+    if (allowedIds.length > 0) {
+      const unsub = subscribeToPropertiesByIds(
+        allowedIds,
+        (items) => {
+          if (items.length > 0) {
+            setProperties(items)
+          } else if (profile.propertyId) {
+            setProperties([
+              {
+                id: profile.propertyId,
+                organizationId: profile.organizationId || 'default',
+                name: 'Main Property',
+                createdAt: profile.createdAt,
+              },
+            ])
+          } else {
+            setProperties([])
+          }
+          setLoading(false)
         },
-      ])
+        (err) => {
+          console.error('Failed to load assigned properties:', err)
+          setLoading(false)
+        },
+      )
+      return unsub
     }
+
+    setProperties([])
     setLoading(false)
-  }, [profile])
+  }, [profile, isOrgAdmin])
 
   // Sync active property ID
   useEffect(() => {
@@ -136,15 +171,31 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       if (!profile?.organizationId) {
         throw new Error('No organization found to add property to')
       }
+      const maxProps = organization?.maxProperties ?? 1
+      if (!isSuperAdmin && properties.length >= maxProps) {
+        throw new Error(
+          `Branch limit reached (${properties.length}/${maxProps}). Contact your platform administrator to upgrade your plan quota.`,
+        )
+      }
       const newId = await createOrgProperty(
         profile.organizationId,
         input,
         properties.length,
+        { creatorUid: profile.uid, isSuperAdmin },
       )
+      await refreshProfile()
       setCurrentPropertyId(newId)
       return newId
     },
-    [profile?.organizationId, properties.length, setCurrentPropertyId],
+    [
+      profile?.organizationId,
+      profile?.uid,
+      organization?.maxProperties,
+      isSuperAdmin,
+      properties.length,
+      refreshProfile,
+      setCurrentPropertyId,
+    ],
   )
 
   const value = useMemo(
@@ -156,9 +207,12 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       setCurrentPropertyId,
       addProperty,
       loading,
+      orgLoading,
       isSuperAdmin,
       isOrgAdmin,
       isPendingApproval,
+      isSuspended,
+      isRejected,
     }),
     [
       organization,
@@ -168,9 +222,12 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       setCurrentPropertyId,
       addProperty,
       loading,
+      orgLoading,
       isSuperAdmin,
       isOrgAdmin,
       isPendingApproval,
+      isSuspended,
+      isRejected,
     ],
   )
 
