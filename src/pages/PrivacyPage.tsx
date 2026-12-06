@@ -6,10 +6,10 @@ export function PrivacyPage() {
       <header className="border-b border-[var(--color-line)] bg-white/90 px-4 py-4 backdrop-blur-md">
         <div className="mx-auto flex max-w-3xl items-center justify-between">
           <Link to="/login" className="flex items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--color-ink)] text-sm font-bold text-white">
-              G
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--color-ink)] text-xs font-bold text-white">
+              HC
             </div>
-            <span className="font-semibold tracking-tight">Guestplace</span>
+            <span className="font-semibold tracking-tight">Haven Canyon</span>
           </Link>
           <div className="flex items-center gap-4 text-xs font-medium text-[var(--color-muted)]">
             <Link to="/terms" className="hover:text-[var(--color-ink)]">
@@ -71,10 +71,10 @@ export function PrivacyPage() {
             <p>
               For privacy questions or data deletion requests, contact{' '}
               <a
-                href="mailto:support@guestplace.app"
+                href="mailto:support@havencanyon.app"
                 className="font-medium text-[var(--color-accent)] hover:underline"
               >
-                support@guestplace.app
+                support@havencanyon.app
               </a>
               .
             </p>

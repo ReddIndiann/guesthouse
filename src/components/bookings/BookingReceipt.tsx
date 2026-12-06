@@ -28,7 +28,7 @@ export function BookingReceipt({ settings, booking, guest, room }: BookingReceip
   return (
     <div className="receipt-root mx-auto max-w-sm bg-white p-5 font-mono text-[var(--color-ink)] border border-[var(--color-line)] rounded-xl sm:rounded-2xl shadow-sm print:border-none print:shadow-none print:max-w-none print:p-0">
       <div className="border-b border-dashed border-[var(--color-line)] pb-4 text-center">
-        <h1 className="text-lg font-bold tracking-tight uppercase">{settings.name || 'Guestplace'}</h1>
+        <h1 className="text-lg font-bold tracking-tight uppercase">{settings.name || 'Haven Canyon'}</h1>
         {settings.address && <p className="mt-1 text-xs text-[var(--color-muted)]">{settings.address}</p>}
         {settings.phone && <p className="text-xs text-[var(--color-muted)]">Tel: {settings.phone}</p>}
         <p className="mt-2 text-[11px] text-[var(--color-muted)]">

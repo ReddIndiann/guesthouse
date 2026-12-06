@@ -80,7 +80,7 @@ export function PublicStayPage() {
           {error || 'The requested property could not be located.'}
         </p>
         <Link to="/" className="mt-6 rounded-lg bg-stone-900 px-4 py-2 text-xs font-semibold text-white">
-          Go to Guestplace Home
+          Go to Haven Canyon Home
         </Link>
       </div>
     )
@@ -839,7 +839,7 @@ export function PublicStayPage() {
       </main>
 
       <footer className="mt-12 border-t border-stone-200 bg-white py-6 text-center text-xs text-stone-500 space-y-1.5">
-        <p>© {new Date().getFullYear()} {propName}. Powered by Guestplace Hospitality.</p>
+        <p>© {new Date().getFullYear()} {propName}. Powered by Haven Canyon.</p>
         <p className="text-[11px]">
           <Link to="/terms" className="hover:text-stone-800 hover:underline">
             Terms of Service

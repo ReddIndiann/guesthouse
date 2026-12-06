@@ -162,7 +162,7 @@ export function InviteAcceptancePage() {
             G
           </div>
           <span className="font-semibold text-lg tracking-tight text-[var(--color-ink)]">
-            Guestplace
+            Haven Canyon
           </span>
         </div>
         <p className="text-xs text-[var(--color-muted)]">Hospitality Operating System</p>
@@ -338,8 +338,8 @@ export function InviteAcceptancePage() {
 
         <p className="text-center text-[11px] text-[var(--color-muted)]">
           Need assistance? Reach out to support at{' '}
-          <a href="mailto:support@guestplace.app" className="text-[var(--color-accent)] hover:underline">
-            support@guestplace.app
+          <a href="mailto:support@havencanyon.app" className="text-[var(--color-accent)] hover:underline">
+            support@havencanyon.app
           </a>
         </p>
       </div>

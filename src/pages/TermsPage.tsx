@@ -6,10 +6,10 @@ export function TermsPage() {
       <header className="border-b border-[var(--color-line)] bg-white/90 px-4 py-4 backdrop-blur-md">
         <div className="mx-auto flex max-w-3xl items-center justify-between">
           <Link to="/login" className="flex items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--color-ink)] text-sm font-bold text-white">
-              G
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--color-ink)] text-xs font-bold text-white">
+              HC
             </div>
-            <span className="font-semibold tracking-tight">Guestplace</span>
+            <span className="font-semibold tracking-tight">Haven Canyon</span>
           </Link>
           <div className="flex items-center gap-4 text-xs font-medium text-[var(--color-muted)]">
             <Link to="/privacy" className="hover:text-[var(--color-ink)]">
@@ -40,7 +40,7 @@ export function TermsPage() {
           <section className="space-y-2 text-sm leading-relaxed text-[var(--color-muted)]">
             <h2 className="text-base font-semibold text-[var(--color-ink)]">1. Acceptance of Terms</h2>
             <p>
-              By registering an organization, activating an invitation, or using Guestplace
+              By registering an organization, activating an invitation, or using Haven Canyon
               (“the Platform”), you agree to these Terms of Service on behalf of yourself and the
               hospitality business you represent.
             </p>
@@ -59,7 +59,7 @@ export function TermsPage() {
           <section className="space-y-2 text-sm leading-relaxed text-[var(--color-muted)]">
             <h2 className="text-base font-semibold text-[var(--color-ink)]">3. Acceptable Use</h2>
             <p>
-              You agree to use Guestplace solely for lawful hospitality operations—managing rooms,
+              You agree to use Haven Canyon solely for lawful hospitality operations—managing rooms,
               reservations, guest records, housekeeping, and shift accounting. You may not attempt
               to access another organization’s data, bypass security controls, or misuse guest
               contact information.
@@ -70,7 +70,7 @@ export function TermsPage() {
             <h2 className="text-base font-semibold text-[var(--color-ink)]">4. Data Ownership &amp; Guest Records</h2>
             <p>
               You retain ownership of all property, booking, financial, and guest data you enter into
-              Guestplace. You are responsible for ensuring that guest records (including phone
+              Haven Canyon. You are responsible for ensuring that guest records (including phone
               numbers, emails, and ID numbers) are collected and handled in compliance with
               applicable local data protection laws.
             </p>
@@ -79,7 +79,7 @@ export function TermsPage() {
           <section className="space-y-2 text-sm leading-relaxed text-[var(--color-muted)]">
             <h2 className="text-base font-semibold text-[var(--color-ink)]">5. Service Availability &amp; Suspension</h2>
             <p>
-              We strive for reliable uptime but do not guarantee uninterrupted service. Guestplace
+              We strive for reliable uptime but do not guarantee uninterrupted service. Haven Canyon
               reserves the right to suspend or terminate workspaces that violate these terms,
               exceed plan limits without authorization, or remain unpaid.
             </p>
@@ -88,7 +88,7 @@ export function TermsPage() {
           <section className="space-y-2 text-sm leading-relaxed text-[var(--color-muted)]">
             <h2 className="text-base font-semibold text-[var(--color-ink)]">6. Limitation of Liability</h2>
             <p>
-              Guestplace is provided “as is.” To the maximum extent permitted by law, Guestplace is
+              Haven Canyon is provided “as is.” To the maximum extent permitted by law, Haven Canyon is
               not liable for indirect, incidental, or consequential damages, including lost
               bookings, cash-drawer discrepancies, or third-party payment/messaging outages.
             </p>
@@ -99,10 +99,10 @@ export function TermsPage() {
             <p>
               Questions about these Terms? Contact us at{' '}
               <a
-                href="mailto:support@guestplace.app"
+                href="mailto:support@havencanyon.app"
                 className="font-medium text-[var(--color-accent)] hover:underline"
               >
-                support@guestplace.app
+                support@havencanyon.app
               </a>
               .
             </p>

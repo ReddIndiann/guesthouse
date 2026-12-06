@@ -309,7 +309,7 @@ export function RoomDetailDialog({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => downloadRoomIcal(settings.name || 'Guestplace', room, bookings)}
+                      onClick={() => downloadRoomIcal(settings.name || 'Haven Canyon', room, bookings)}
                       className="rounded-lg border border-[var(--color-line)] bg-white px-2.5 py-1 text-[11px] font-medium text-[var(--color-ink)] hover:bg-[var(--color-cream)]"
                     >
                       Export .ics

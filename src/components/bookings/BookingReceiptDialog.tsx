@@ -33,7 +33,7 @@ export function BookingReceiptDialog({ booking, open, onClose }: BookingReceiptD
     const balance = Math.max(0, booking.totalAmount - booking.amountPaid)
     const scheduleStr = formatBookingSchedule(booking)
     const msg = buildWhatsAppReceiptMessage({
-      propertyName: settings.name || 'Guestplace',
+      propertyName: settings.name || 'Haven Canyon',
       propertyPhone: settings.phone,
       guestName: guest?.name || 'Valued Guest',
       roomNumber: room?.number || '—',

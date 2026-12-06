@@ -152,7 +152,7 @@ export function AdminPage() {
         <div className="border-b border-[var(--color-line)] px-5 py-5">
           <div className="flex items-center justify-between">
             <p className="text-base font-semibold tracking-tight text-[var(--color-ink)]">
-              Guestplace
+              Haven Canyon
             </p>
             <span className="rounded-full bg-[var(--color-accent-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--color-accent)]">
               Platform

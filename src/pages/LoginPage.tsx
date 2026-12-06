@@ -149,7 +149,7 @@ export function LoginPage() {
             onClick={() => setRegisterOpen(true)}
             className="w-full rounded-lg border border-[var(--color-line)] bg-white py-2.5 px-4 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-cream)] hover:border-[var(--color-accent)]/40 transition shadow-xs flex items-center justify-center gap-2"
           >
-            <span>Get your property on Guestplace</span>
+            <span>Get your property on Haven Canyon</span>
             <span className="text-[10px] rounded-full bg-[var(--color-accent)]/10 text-[var(--color-accent)] font-semibold px-2 py-0.5">
               Get Started
             </span>

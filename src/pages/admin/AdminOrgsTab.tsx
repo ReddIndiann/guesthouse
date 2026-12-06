@@ -335,14 +335,14 @@ export function AdminOrgsTab({ organizations, adminUid, initialFilter = 'all' }:
 
             // Direct Communication URLs
             const whatsAppMessage = isPending
-              ? `Hello ${org.ownerName || 'there'}, thank you for registering ${org.name} on Guestplace! We are reviewing your property details and would love to connect about your setup.`
+              ? `Hello ${org.ownerName || 'there'}, thank you for registering ${org.name} on Haven Canyon! We are reviewing your property details and would love to connect about your setup.`
               : isUnclaimed && org.inviteToken
-              ? `Hello ${org.ownerName || 'there'}, your Guestplace workspace for ${org.name} has been approved! Please click this link to set your password and access your dashboard: ${window.location.origin}/invite/${org.inviteToken}`
-              : `Hello ${org.ownerName || 'there'}, checking in from Guestplace regarding your ${org.name} workspace.`
+              ? `Hello ${org.ownerName || 'there'}, your Haven Canyon workspace for ${org.name} has been approved! Please click this link to set your password and access your dashboard: ${window.location.origin}/invite/${org.inviteToken}`
+              : `Hello ${org.ownerName || 'there'}, checking in from Haven Canyon regarding your ${org.name} workspace.`
 
             const whatsAppUrl = formatWhatsAppUrl(org.contactPhone, whatsAppMessage)
             const emailUrl = `mailto:${org.contactEmail}?subject=${encodeURIComponent(
-              `Regarding your ${org.name} workspace on Guestplace`,
+              `Regarding your ${org.name} workspace on Haven Canyon`,
             )}`
             const callUrl = org.contactPhone ? `tel:${org.contactPhone}` : null
 
@@ -645,13 +645,13 @@ export function AdminOrgsTab({ organizations, adminUid, initialFilter = 'all' }:
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
               {formatWhatsAppUrl(
                 inviteModalData.org.contactPhone,
-                `Hello ${inviteModalData.org.ownerName || 'there'}, your Guestplace workspace for ${inviteModalData.org.name} has been approved! Please click this link to complete your setup and access your dashboard: ${window.location.origin}/invite/${inviteModalData.token}`,
+                `Hello ${inviteModalData.org.ownerName || 'there'}, your Haven Canyon workspace for ${inviteModalData.org.name} has been approved! Please click this link to complete your setup and access your dashboard: ${window.location.origin}/invite/${inviteModalData.token}`,
               ) && (
                 <a
                   href={
                     formatWhatsAppUrl(
                       inviteModalData.org.contactPhone,
-                      `Hello ${inviteModalData.org.ownerName || 'there'}, your Guestplace workspace for ${inviteModalData.org.name} has been approved! Please click this link to complete your setup and access your dashboard: ${window.location.origin}/invite/${inviteModalData.token}`,
+                      `Hello ${inviteModalData.org.ownerName || 'there'}, your Haven Canyon workspace for ${inviteModalData.org.name} has been approved! Please click this link to complete your setup and access your dashboard: ${window.location.origin}/invite/${inviteModalData.token}`,
                     )!
                   }
                   target="_blank"
@@ -667,9 +667,9 @@ export function AdminOrgsTab({ organizations, adminUid, initialFilter = 'all' }:
 
               <a
                 href={`mailto:${inviteModalData.org.contactEmail}?subject=${encodeURIComponent(
-                  `Your Guestplace Workspace for ${inviteModalData.org.name} is Ready`,
+                  `Your Haven Canyon Workspace for ${inviteModalData.org.name} is Ready`,
                 )}&body=${encodeURIComponent(
-                  `Hello ${inviteModalData.org.ownerName},\n\nWe are pleased to inform you that your workspace for ${inviteModalData.org.name} has been approved.\n\nPlease follow this link to activate your administrator account and get started:\n${window.location.origin}/invite/${inviteModalData.token}\n\nBest regards,\nThe Guestplace Team`,
+                  `Hello ${inviteModalData.org.ownerName},\n\nWe are pleased to inform you that your workspace for ${inviteModalData.org.name} has been approved.\n\nPlease follow this link to activate your administrator account and get started:\n${window.location.origin}/invite/${inviteModalData.token}\n\nBest regards,\nThe Haven Canyon Team`,
                 )}`}
                 className="rounded-xl border border-[var(--color-line)] bg-white hover:bg-gray-50 text-[var(--color-ink)] p-2.5 text-center text-xs font-medium transition flex items-center justify-center gap-2"
               >
