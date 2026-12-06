@@ -86,7 +86,7 @@ export const PERMISSION_TAB_GROUPS: PermissionTabGroup[] = [
     permissions: [
       { key: 'bookings.view', label: 'View bookings tab' },
       { key: 'bookings.create', label: 'Create bookings' },
-      { key: 'bookings.update', label: 'Amend bookings (extend, change room, charges)' },
+      { key: 'bookings.update', label: 'Edit or extend bookings (dates, room, charges)' },
       { key: 'bookings.checkin', label: 'Check in guests' },
       { key: 'bookings.checkout', label: 'Check out guests' },
       { key: 'bookings.cancel', label: 'Cancel bookings' },
@@ -105,17 +105,17 @@ export const PERMISSION_TAB_GROUPS: PermissionTabGroup[] = [
   },
   {
     tab: 'Reports',
-    permissions: [{ key: 'reports.view', label: 'View revenue analytics & night audits' }],
+    permissions: [{ key: 'reports.view', label: 'View revenue & daily summaries' }],
   },
   {
     tab: 'Audit',
     permissions: [
-      { key: 'audit.view', label: 'View activity log' },
+      { key: 'audit.view', label: 'View staff activity history' },
       { key: 'shifts.manage', label: 'Manage staff shifts' },
     ],
   },
   {
-    tab: 'Access',
+    tab: 'Staff & Access',
     permissions: [
       { key: 'roles.view', label: 'View roles' },
       { key: 'roles.manage', label: 'Create & edit roles' },

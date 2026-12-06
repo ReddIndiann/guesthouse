@@ -6,10 +6,11 @@ export function TermsPage() {
       <header className="border-b border-[var(--color-line)] bg-white/90 px-4 py-4 backdrop-blur-md">
         <div className="mx-auto flex max-w-3xl items-center justify-between">
           <Link to="/login" className="flex items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--color-ink)] text-xs font-bold text-white">
-              HC
-            </div>
-            <span className="font-semibold tracking-tight">Haven Canyon</span>
+            <img
+              src="/haven-canyon-logo.webp"
+              alt="Haven Canyon"
+              className="h-12 w-auto object-contain"
+            />
           </Link>
           <div className="flex items-center gap-4 text-xs font-medium text-[var(--color-muted)]">
             <Link to="/privacy" className="hover:text-[var(--color-ink)]">

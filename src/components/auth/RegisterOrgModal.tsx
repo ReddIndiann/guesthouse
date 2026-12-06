@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type ChangeEvent, type FormEvent } from 'react'
 import { registerOrganization } from '../../lib/tenants'
 import { GHANA_REGIONS } from '../../utils/location'
+import { compressImageFile } from '../../utils/image'
 import { PropertyTypeIcon } from '../ui/PropertyTypeIcon'
 
 interface RegisterOrgModalProps {
@@ -32,6 +33,8 @@ export function RegisterOrgModal({ open, onClose, onSuccess }: RegisterOrgModalP
   const [unitsRange, setUnitsRange] = useState('6 - 15 rooms / units')
   const [estimatedProperties, setEstimatedProperties] = useState<number>(1)
   const [notes, setNotes] = useState('')
+  const [imageUrl, setImageUrl] = useState('')
+  const [uploadingImage, setUploadingImage] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [submitted, setSubmitted] = useState(false)
@@ -102,6 +105,7 @@ export function RegisterOrgModal({ open, onClose, onSuccess }: RegisterOrgModalP
         propertyType,
         unitsRange,
         estimatedProperties,
+        imageUrl: imageUrl || undefined,
         notes: notes.trim() || undefined,
       })
 
@@ -405,6 +409,62 @@ export function RegisterOrgModal({ open, onClose, onSuccess }: RegisterOrgModalP
                     onChange={(e) => setLongitude(e.target.value)}
                     className="w-full rounded-lg border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-xs text-[var(--color-ink)]"
                   />
+                </div>
+              </div>
+
+              {/* Optional Logo / Property Image */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-medium text-[var(--color-muted)]">
+                    Property Logo or Photo (Optional)
+                  </label>
+                  {imageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setImageUrl('')}
+                      className="text-[11px] font-medium text-rose-600 hover:underline"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-3 rounded-lg border border-dashed border-[var(--color-line)] bg-[var(--color-cream)]/60 p-3">
+                  {imageUrl ? (
+                    <img
+                      src={imageUrl}
+                      alt="Property preview"
+                      className="h-12 w-12 rounded-lg object-cover border border-[var(--color-line)] shrink-0"
+                    />
+                  ) : (
+                    <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-white border border-[var(--color-line)] text-xs font-semibold text-[var(--color-muted)] shrink-0">
+                      Logo
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingImage}
+                      onChange={async (e: ChangeEvent<HTMLInputElement>) => {
+                        const file = e.target.files?.[0]
+                        if (!file) return
+                        setUploadingImage(true)
+                        setError(null)
+                        try {
+                          const dataUrl = await compressImageFile(file, 800, 800, 0.8)
+                          setImageUrl(dataUrl)
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : 'Failed to process image')
+                        } finally {
+                          setUploadingImage(false)
+                        }
+                      }}
+                      className="block w-full text-xs text-[var(--color-muted)] file:mr-3 file:rounded-md file:border-0 file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-[var(--color-ink)] hover:file:bg-stone-100 cursor-pointer"
+                    />
+                    <p className="mt-1 text-[10px] text-[var(--color-muted)]">
+                      {uploadingImage ? 'Compressing image…' : 'PNG, JPG, or WebP. Shown on your public stay page.'}
+                    </p>
+                  </div>
                 </div>
               </div>
 

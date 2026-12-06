@@ -323,9 +323,17 @@ export function PublicStayPage() {
       <header className="sticky top-0 z-30 border-b border-stone-200 bg-white/95 px-4 py-3.5 backdrop-blur-md">
         <div className="mx-auto flex max-w-4xl items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-lg bg-stone-900 flex items-center justify-center text-white font-bold text-sm">
-              {propName.charAt(0)}
-            </div>
+            {listing.imageUrl ? (
+              <img
+                src={listing.imageUrl}
+                alt={propName}
+                className="h-8 w-8 rounded-lg object-cover border border-stone-200"
+              />
+            ) : (
+              <div className="h-8 w-8 rounded-lg bg-stone-900 flex items-center justify-center text-white font-bold text-sm">
+                {propName.charAt(0)}
+              </div>
+            )}
             <div>
               <p className="font-bold text-sm text-stone-900 leading-tight">{propName}</p>
               {listing.code && (

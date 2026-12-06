@@ -36,7 +36,7 @@ export function LoginPage() {
           <img
             src="/haven-canyon-logo.webp"
             alt="Haven Canyon"
-            className="mx-auto h-16 w-auto object-contain"
+            className="mx-auto h-24 w-auto object-contain"
           />
           <p className="mt-3 text-sm font-medium tracking-wide text-[var(--color-ink)]">
             One Platform. Every Stay.

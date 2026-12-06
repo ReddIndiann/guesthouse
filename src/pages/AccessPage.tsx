@@ -194,21 +194,47 @@ function RolesTab() {
           </div>
 
           <div className="space-y-4">
-            <p className="text-sm font-medium">Tabs & permissions</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-medium">Tabs & permissions</p>
+              {roles.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs text-[var(--color-muted)]">Start from:</span>
+                  {roles.slice(0, 4).map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setSelected(new Set(r.permissions))}
+                      className="rounded-full border border-[var(--color-line)] bg-[var(--color-cream)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-ink)] hover:border-[var(--color-accent)] transition"
+                    >
+                      {r.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             {PERMISSION_TAB_GROUPS.map((group) => {
               const permKeys = group.permissions.map((p) => p.key)
               const allOn = permKeys.every((p) => selected.has(p))
               return (
                 <div key={group.tab} className="rounded-xl border border-[var(--color-line)] p-4">
-                  <label className="mb-3 flex cursor-pointer items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={allOn}
-                      onChange={() => toggleTabGroup(permKeys)}
-                      className="rounded"
-                    />
-                    <span className="text-sm font-semibold">{group.tab} tab</span>
-                  </label>
+                  <div className="mb-3 flex items-center justify-between">
+                    <label className="flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={allOn}
+                        onChange={() => toggleTabGroup(permKeys)}
+                        className="rounded"
+                      />
+                      <span className="text-sm font-semibold">{group.tab} tab</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => toggleTabGroup(permKeys)}
+                      className="text-xs font-medium text-[var(--color-accent)] hover:underline"
+                    >
+                      {allOn ? 'Clear' : 'Select all'}
+                    </button>
+                  </div>
                   <div className="ml-6 space-y-2">
                     {group.permissions.map((perm) => (
                       <label key={perm.key} className="flex cursor-pointer items-center gap-2 text-sm">
@@ -331,7 +357,10 @@ function GroupsTab() {
 
       {can('groups.manage') && (
         <Panel>
-          <h2 className="mb-4 text-sm font-medium">{editingId ? 'Edit group' : 'Create group'}</h2>
+          <h2 className="mb-1 text-sm font-medium">{editingId ? 'Edit group' : 'Create group'}</h2>
+          <p className="mb-4 text-xs text-[var(--color-muted)]">
+            Optional: group staff by shift or team (e.g., Morning Shift, Housekeeping).
+          </p>
           <form onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2">
             <label className="flex flex-col gap-1.5 text-sm">
               <span className="font-medium">Group name</span>
