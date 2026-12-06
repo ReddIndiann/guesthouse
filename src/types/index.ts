@@ -2,7 +2,7 @@ export type RoomStatus = 'available' | 'occupied' | 'reserved' | 'cleaning' | 'm
 
 export type RoomType = 'single' | 'double' | 'twin' | 'suite' | 'dorm'
 
-export type BookingStatus = 'confirmed' | 'checked_in' | 'checked_out' | 'cancelled'
+export type BookingStatus = 'confirmed' | 'checked_in' | 'checked_out' | 'cancelled' | 'no_show'
 
 export type PaymentStatus = 'unpaid' | 'partial' | 'paid'
 
@@ -104,6 +104,7 @@ export const DEFAULT_PROPERTY_RATES: PropertyRates = {
 export interface PropertySettings {
   name: string
   address: string
+  region?: string
   phone: string
   checkInTime: string
   checkOutTime: string
@@ -115,6 +116,16 @@ export interface PropertySettings {
   checkInInstructions?: string
   wifiPassword?: string
   lastNightAuditDate?: string
+  /** Optional tax / VAT / tourism levy percentage (0-100) */
+  taxRatePercent?: number
+  /** Optional service charge percentage (0-100) */
+  serviceChargePercent?: number
+  /** Optional discount % for 7+ night stays */
+  weeklyDiscountPercent?: number
+  /** Optional discount % for 28+ night stays */
+  monthlyDiscountPercent?: number
+  /** House rules shown on public stay page & guest folios */
+  houseRules?: string
   suggestionToken?: string
   ratesConfigured?: boolean
   showPublicRates?: boolean
@@ -188,6 +199,7 @@ export interface Room {
   conditionNotes?: string
   doorCode?: string
   nightlyPrice?: number
+  imageUrl?: string
 }
 
 export interface Guest {
@@ -225,6 +237,10 @@ export interface Booking {
   doorCode?: string
   status: BookingStatus
   baseAmount?: number
+  taxAmount?: number
+  serviceChargeAmount?: number
+  discountAmount?: number
+  securityDeposit?: number
   standardAmount?: number
   customPriceReason?: string
   totalAmount: number
@@ -259,6 +275,16 @@ export interface PublicFolio {
   wifiPassword?: string
   propertyPhone?: string
   checkedOut?: boolean
+  /** Optional tax / VAT / tourism levy percentage (0-100) */
+  taxRatePercent?: number
+  /** Optional service charge percentage (0-100) */
+  serviceChargePercent?: number
+  /** Optional discount % for 7+ night stays */
+  weeklyDiscountPercent?: number
+  /** Optional discount % for 28+ night stays */
+  monthlyDiscountPercent?: number
+  /** House rules shown on public stay page & guest folios */
+  houseRules?: string
   suggestionToken?: string
   feedbackSubmitted?: boolean
   nights?: number
@@ -302,6 +328,7 @@ export interface RoomInput {
   conditionNotes?: string
   doorCode?: string
   nightlyPrice?: number
+  imageUrl?: string
 }
 
 export const ROOM_TYPES: RoomType[] = ['single', 'double', 'twin', 'suite', 'dorm']
@@ -487,6 +514,32 @@ export interface AddBookingChargeInput {
 export interface ChangeBookingRoomInput {
   newRoomId: string
 }
+
+export type BookingRequestStatus = 'pending' | 'approved' | 'declined'
+
+export interface BookingRequest {
+  id: string
+  propertyId: string
+  guestName: string
+  guestPhone: string
+  guestEmail?: string
+  roomId?: string
+  roomNumber?: string
+  categoryName?: string
+  rateType: BookingRateType
+  checkIn: string
+  checkOut: string
+  guestsCount?: number
+  notes?: string
+  status: BookingRequestStatus
+  createdAt: string
+  convertedBookingId?: string
+}
+
+export type NewBookingRequestInput = Omit<
+  BookingRequest,
+  'id' | 'status' | 'createdAt' | 'convertedBookingId'
+>
 
 export type WaitlistStatus = 'waiting' | 'notified' | 'booked' | 'cancelled'
 

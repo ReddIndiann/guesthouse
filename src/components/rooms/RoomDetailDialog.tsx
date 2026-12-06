@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import {
   Button,
   Dialog,
@@ -18,6 +18,7 @@ import { useGuestplace } from '../../context/GuestplaceContext'
 import { StatusLabel } from '../ui/StatusLabel'
 import { formatPropertyRateSummary, roomHasAirConditioning } from '../../utils/pricing'
 import { hasRoomConflict } from '../../utils/bookings'
+import { downloadRoomIcal, parseIcalEvents } from '../../utils/ical'
 import { addDaysISO, todayISO } from '../../utils/dates'
 import { RoomFormDialog } from './RoomFormDialog'
 import { CheckoutSettlementModal } from '../bookings/CheckoutSettlementModal'
@@ -43,7 +44,7 @@ export function RoomDetailDialog({
   const theme = useTheme()
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'))
   const { can } = useRbac()
-  const { rooms, settings, bookings, updateRoomStatus, markRoomReady, getBookingForRoom, checkOut, updateRoom, deleteRoom } =
+  const { rooms, settings, bookings, updateRoomStatus, markRoomReady, getBookingForRoom, checkOut, updateRoom, deleteRoom, createBooking } =
     useGuestplace()
   const [newStatus, setNewStatus] = useState<RoomStatus>(room?.status ?? 'available')
   const [editOpen, setEditOpen] = useState(false)
@@ -51,6 +52,8 @@ export function RoomDetailDialog({
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false)
+  const [icalNotice, setIcalNotice] = useState<string | null>(null)
+  const icalInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     if (room?.status) {
@@ -131,6 +134,62 @@ export function RoomDetailDialog({
       setDeleteError(err instanceof Error ? err.message : 'Failed to delete room')
     } finally {
       setDeleting(false)
+    }
+  }
+
+  const handleImportIcal = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setIcalNotice(null)
+    try {
+      const text = await file.text()
+      const events = parseIcalEvents(text)
+      if (events.length === 0) {
+        setIcalNotice('No future/valid events found in this .ics file.')
+        return
+      }
+      let imported = 0
+      let skipped = 0
+      for (const ev of events) {
+        const conflict = hasRoomConflict(
+          bookings,
+          room.id,
+          ev.checkIn,
+          ev.checkOut,
+          settings.checkInTime,
+          settings.checkOutTime,
+        )
+        if (conflict) {
+          skipped += 1
+          continue
+        }
+        await createBooking({
+          roomId: room.id,
+          checkIn: ev.checkIn,
+          checkOut: ev.checkOut,
+          checkInTime: settings.checkInTime,
+          checkOutTime: settings.checkOutTime,
+          rateType: 'nightly',
+          customPriceOverride: 0,
+          customPriceReason: 'External iCal sync',
+          notes: `Imported from iCal: ${ev.summary}`,
+          guest: {
+            name: ev.summary || 'External Calendar Block',
+            email: '',
+            phone: '',
+          },
+        })
+        imported += 1
+      }
+      setIcalNotice(
+        `Imported ${imported} external ${imported === 1 ? 'stay' : 'stays'}${
+          skipped > 0 ? ` (${skipped} skipped due to existing bookings)` : ''
+        }.`,
+      )
+    } catch (err) {
+      setIcalNotice(err instanceof Error ? err.message : 'Failed to import .ics file')
+    } finally {
+      if (icalInputRef.current) icalInputRef.current.value = ''
     }
   }
 
@@ -241,25 +300,65 @@ export function RoomDetailDialog({
           )}
 
           {(canEdit || canDelete) && (
-            <div className="flex gap-2 border-t border-[var(--color-line)] pt-4">
-              {canEdit && (
-                <button
-                  type="button"
-                  onClick={() => setEditOpen(true)}
-                  className="flex-1 rounded-lg border border-[var(--color-line)] py-2 text-sm font-medium"
-                >
-                  Edit details
-                </button>
-              )}
-              {canDelete && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(true)}
-                  className="flex-1 rounded-lg py-2 text-sm font-medium text-rose-600"
-                >
-                  Delete
-                </button>
-              )}
+            <div className="space-y-3 border-t border-[var(--color-line)] pt-4">
+              <div className="rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)]/60 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--color-ink)]">
+                    Calendar Sync (iCal / .ics)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => downloadRoomIcal(settings.name || 'Guestplace', room, bookings)}
+                      className="rounded-lg border border-[var(--color-line)] bg-white px-2.5 py-1 text-[11px] font-medium text-[var(--color-ink)] hover:bg-[var(--color-cream)]"
+                    >
+                      Export .ics
+                    </button>
+                    {can('bookings.create') && (
+                      <>
+                        <input
+                          ref={icalInputRef}
+                          type="file"
+                          accept=".ics,text/calendar"
+                          onChange={handleImportIcal}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => icalInputRef.current?.click()}
+                          className="rounded-lg border border-[var(--color-line)] bg-white px-2.5 py-1 text-[11px] font-medium text-[var(--color-accent)] hover:bg-[var(--color-accent-soft)]"
+                        >
+                          Import .ics
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+                {icalNotice && (
+                  <p className="text-[11px] text-[var(--color-muted)]">{icalNotice}</p>
+                )}
+              </div>
+
+              <div className="flex gap-2">
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => setEditOpen(true)}
+                    className="flex-1 rounded-lg border border-[var(--color-line)] py-2 text-sm font-medium"
+                  >
+                    Edit details
+                  </button>
+                )}
+                {canDelete && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(true)}
+                    className="flex-1 rounded-lg py-2 text-sm font-medium text-rose-600"
+                  >
+                    Delete
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </DialogContent>

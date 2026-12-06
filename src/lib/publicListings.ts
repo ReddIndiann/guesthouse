@@ -45,6 +45,7 @@ export function buildAvailableUnits(rooms: Room[]): PublicPropertyUnit[] {
       ...(typeof r.nightlyPrice === 'number' && r.nightlyPrice > 0
         ? { nightlyPrice: r.nightlyPrice }
         : {}),
+      ...(r.imageUrl?.trim() ? { imageUrl: r.imageUrl.trim() } : {}),
     }))
 }
 
@@ -102,6 +103,7 @@ export interface SyncPublicPropertyInput {
   name?: string
   code?: string
   address?: string
+  region?: string
   phone?: string
   imageUrl?: string
   latitude?: number | null
@@ -130,6 +132,8 @@ export async function syncPublicPropertyListing(
   if (input.code !== undefined) payload.code = input.code
   const address = input.address !== undefined ? input.address : settings?.address
   if (address !== undefined) payload.address = address
+  const region = input.region !== undefined ? input.region : settings?.region
+  if (region !== undefined) payload.region = region
   const phone = input.phone !== undefined ? input.phone : settings?.phone
   if (phone !== undefined) payload.phone = phone
   if (input.imageUrl !== undefined) payload.imageUrl = input.imageUrl
@@ -148,6 +152,9 @@ export async function syncPublicPropertyListing(
     payload.rates = mergePropertyRates(settings.rates)
     payload.hotelRates = { ...DEFAULT_HOTEL_RATES, ...settings.hotelRates }
     payload.airbnbRates = { ...DEFAULT_AIRBNB_RATES, ...settings.airbnbRates }
+    if (settings.houseRules !== undefined) {
+      payload.houseRules = settings.houseRules
+    }
   }
 
   if (input.rooms) {
@@ -188,6 +195,7 @@ export async function loadPublicPropertyListing(
     name: raw.name || 'Guest House',
     code: raw.code,
     address: raw.address,
+    region: raw.region,
     phone: raw.phone,
     imageUrl: raw.imageUrl,
     latitude: raw.latitude ?? null,
@@ -211,6 +219,7 @@ export async function loadPublicPropertyListing(
     availableRoomCount: raw.availableRoomCount ?? 0,
     totalRoomCount: raw.totalRoomCount ?? 0,
     availableUnits: Array.isArray(raw.availableUnits) ? raw.availableUnits : [],
+    houseRules: raw.houseRules,
     updatedAt: raw.updatedAt || '',
   }
 }

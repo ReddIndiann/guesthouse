@@ -23,6 +23,8 @@ import { FolioPage } from './pages/FolioPage'
 import { SuggestionPage } from './pages/SuggestionPage'
 import { PublicStayPage } from './pages/PublicStayPage'
 import { InviteAcceptancePage } from './pages/InviteAcceptancePage'
+import { TermsPage } from './pages/TermsPage'
+import { PrivacyPage } from './pages/PrivacyPage'
 import { AdminGuard } from './pages/admin/AdminGuard'
 
 function AccessGuard() {
@@ -102,6 +104,8 @@ function App() {
           <Route path="/folio/:token" element={<FolioPage />} />
           <Route path="/suggestions/:token" element={<SuggestionPage />} />
           <Route path="/stay/:identifier" element={<PublicStayPage />} />
+          <Route path="/terms" element={<TermsPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
           <Route element={<ProtectedRoute />}>
             <Route element={<TenantShell />}>
               <Route path="admin" element={<AdminGuard />} />

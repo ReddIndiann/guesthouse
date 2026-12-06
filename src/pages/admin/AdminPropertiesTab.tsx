@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { collection, getDocs } from 'firebase/firestore'
 import { db } from '../../lib/firebase'
 import type { Organization, PropertyItem } from '../../types/tenant'
+import { formatBranchLocation } from '../../utils/location'
 
 interface AdminPropertiesTabProps {
   organizations: Organization[]
@@ -25,7 +26,11 @@ export function AdminPropertiesTab({ organizations }: AdminPropertiesTabProps) {
             name: data.name || data.settings?.name || 'Main Property',
             code: data.code,
             address: data.address || data.settings?.address,
+            region: data.region || data.settings?.region,
             phone: data.phone || data.settings?.phone,
+            imageUrl: data.imageUrl,
+            latitude: data.latitude ?? null,
+            longitude: data.longitude ?? null,
             createdAt: data.createdAt || '',
             settings: data.settings,
           }
@@ -50,6 +55,7 @@ export function AdminPropertiesTab({ organizations }: AdminPropertiesTabProps) {
       p.name.toLowerCase().includes(q) ||
       (p.code && p.code.toLowerCase().includes(q)) ||
       orgName.toLowerCase().includes(q) ||
+      (p.region && p.region.toLowerCase().includes(q)) ||
       (p.address && p.address.toLowerCase().includes(q))
     )
   })
@@ -60,7 +66,7 @@ export function AdminPropertiesTab({ organizations }: AdminPropertiesTabProps) {
         <div className="relative flex-1 max-w-sm">
           <input
             type="text"
-            placeholder="Search branches by name or code…"
+            placeholder="Search branches by name, region, location, or code…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full rounded-lg border border-[var(--color-line)] bg-white px-3.5 py-2 pl-9 text-sm text-[var(--color-ink)] placeholder-[var(--color-muted)] focus:outline-none focus:border-[var(--color-accent)] transition"
@@ -126,13 +132,13 @@ export function AdminPropertiesTab({ organizations }: AdminPropertiesTabProps) {
                   </div>
 
                   <div className="space-y-1.5 text-xs text-[var(--color-muted)] border-t border-[var(--color-line)] pt-3">
-                    {prop.address && (
+                    {formatBranchLocation(prop) && (
                       <p className="flex items-center gap-1.5 text-[var(--color-ink)]">
                         <svg className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                           <path d="M12 21s-8-4.5-8-11.8A8 8 0 0 1 12 2a8 8 0 0 1 8 7.2c0 7.3-8 11.8-8 11.8z" />
                           <circle cx="12" cy="10" r="3" />
                         </svg>
-                        <span className="truncate">{prop.address}</span>
+                        <span className="truncate">{formatBranchLocation(prop)}</span>
                       </p>
                     )}
 

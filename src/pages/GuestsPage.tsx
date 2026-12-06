@@ -3,6 +3,7 @@ import { GuestDetailDialog } from '../components/guests/GuestDetailDialog'
 import { Panel } from '../components/ui/Panel'
 import { PageHeader } from '../components/ui/PageHeader'
 import { useGuestplace } from '../context/GuestplaceContext'
+import { downloadCsv } from '../utils/exportCsv'
 import type { Guest } from '../types'
 
 export function GuestsPage() {
@@ -31,7 +32,33 @@ export function GuestsPage() {
 
   return (
     <div>
-      <PageHeader title="Guests" subtitle="People who have stayed with you" />
+      <PageHeader
+        title="Guests"
+        subtitle="People who have stayed with you"
+        action={
+          sorted.length > 0 ? (
+            <button
+              type="button"
+              onClick={() =>
+                downloadCsv(
+                  'guestplace-guests.csv',
+                  ['Name', 'Phone', 'Email', 'ID Number', 'Stays'],
+                  sorted.map((g) => [
+                    g.name,
+                    g.phone,
+                    g.email,
+                    g.idNumber ?? '',
+                    getStayCount(g.id),
+                  ]),
+                )
+              }
+              className="rounded-lg border border-[var(--color-line)] bg-white px-3.5 py-2 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-cream)]"
+            >
+              Export CSV
+            </button>
+          ) : undefined
+        }
+      />
 
       <div className="mb-6">
         <input

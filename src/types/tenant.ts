@@ -13,6 +13,7 @@ export interface PublicPropertyUnit {
   capacity: number
   amenities: string[]
   nightlyPrice?: number
+  imageUrl?: string
   type: RoomType
 }
 
@@ -35,6 +36,7 @@ export interface PublicPropertyListing {
   name: string
   code?: string
   address?: string
+  region?: string
   phone?: string
   imageUrl?: string
   latitude?: number | null
@@ -52,6 +54,7 @@ export interface PublicPropertyListing {
   availableRoomCount: number
   totalRoomCount: number
   availableUnits: PublicPropertyUnit[]
+  houseRules?: string
   updatedAt: string
 }
 
@@ -70,6 +73,7 @@ export interface PublicInvite {
   propertyName: string
   propertyType?: 'hotel' | 'guesthouse' | 'airbnb' | 'resort' | 'other'
   location?: string
+  region?: string
   unitsRange?: string
   accepted: boolean
   acceptedAt?: string
@@ -101,6 +105,7 @@ export interface Organization {
   maxProperties?: number
   imageUrl?: string
   location?: string
+  region?: string
   latitude?: number | null
   longitude?: number | null
   propertyType?: 'hotel' | 'guesthouse' | 'airbnb' | 'resort' | 'other'
@@ -116,6 +121,7 @@ export interface PropertyItem {
   name: string
   code?: string
   address?: string
+  region?: string
   phone?: string
   createdAt: string
   settings?: PropertySettings
@@ -135,6 +141,7 @@ export interface RegisterOrgInput {
   estimatedProperties?: number
   imageUrl?: string
   location?: string
+  region?: string
   latitude?: number | null
   longitude?: number | null
   propertyType?: 'hotel' | 'guesthouse' | 'airbnb' | 'resort' | 'other'
@@ -152,6 +159,7 @@ export interface CreateOrganizationInput {
   initialPropertyName?: string
   imageUrl?: string
   location?: string
+  region?: string
   latitude?: number | null
   longitude?: number | null
   accentColor?: string
@@ -162,6 +170,7 @@ export interface CreatePropertyInput {
   name: string
   code?: string
   address?: string
+  region?: string
   phone?: string
   imageUrl?: string
   latitude?: number

@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { useTenant } from '../../context/TenantContext'
+import { formatBranchLocation } from '../../utils/location'
 import { AddPropertyDialog } from './AddPropertyDialog'
 
 export function PropertySwitcher() {
@@ -30,6 +31,7 @@ export function PropertySwitcher() {
 
   const displayName = currentProperty?.name || organization?.name || 'Main Property'
   const displayCode = currentProperty?.code || (properties.length > 1 ? `Property 1` : '')
+  const displayLocation = formatBranchLocation(currentProperty)
 
   return (
     <div className="relative" ref={dropdownRef}>
@@ -55,9 +57,9 @@ export function PropertySwitcher() {
                 </span>
               )}
             </div>
-            {organization && (
+            {(displayLocation || organization) && (
               <p className="truncate text-[10px] text-[var(--color-muted)]">
-                {organization.name}
+                {displayLocation || organization?.name}
               </p>
             )}
           </div>
@@ -82,6 +84,7 @@ export function PropertySwitcher() {
           <div className="max-h-56 overflow-y-auto space-y-0.5">
             {properties.map((p) => {
               const isSelected = p.id === currentPropertyId
+              const branchLoc = formatBranchLocation(p)
               return (
                 <button
                   key={p.id}
@@ -103,7 +106,11 @@ export function PropertySwitcher() {
                     />
                     <div className="min-w-0">
                       <p className="truncate font-medium">{p.name}</p>
-                      {p.code && <p className="text-[10px] text-[var(--color-muted)]">{p.code}</p>}
+                      {(branchLoc || p.code) && (
+                        <p className="truncate text-[10px] text-[var(--color-muted)]">
+                          {[branchLoc, p.code].filter(Boolean).join(' · ')}
+                        </p>
+                      )}
                     </div>
                   </div>
                   {isSelected && (

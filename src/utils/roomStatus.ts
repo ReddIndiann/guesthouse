@@ -19,4 +19,5 @@ export const bookingStatusConfig: Record<
   checked_in: { label: 'In house', className: 'bg-emerald-50 text-emerald-800' },
   checked_out: { label: 'Departed', className: 'bg-stone-100 text-stone-600' },
   cancelled: { label: 'Cancelled', className: 'bg-stone-100 text-stone-500' },
+  no_show: { label: 'No-show', className: 'bg-rose-50 text-rose-700' },
 }

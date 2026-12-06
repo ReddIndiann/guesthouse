@@ -20,7 +20,7 @@ import type { User } from 'firebase/auth'
 import { seedDefaultRoles, ensureSystemAdminRole } from './accessControl'
 import type { StaffProfile } from '../types/auth'
 import { SYSTEM_ADMIN_ROLE_ID } from '../types/auth'
-import type { Booking, BranchExpense, Communication, Guest, HousekeepingChecklistItem, MessageTemplate, MessageTemplateInput, MoMoProvider, NewBookingInput, NewCommunicationInput, NewWaitlistInput, PaymentMethod, PropertySettings, Room, RoomInput, RoomStatus, WaitlistEntry, WaitlistStatus } from '../types'
+import type { Booking, BookingRequest, BookingRequestStatus, BranchExpense, Communication, Guest, HousekeepingChecklistItem, MessageTemplate, MessageTemplateInput, MoMoProvider, NewBookingInput, NewBookingRequestInput, NewCommunicationInput, NewWaitlistInput, PaymentMethod, PropertySettings, Room, RoomInput, RoomStatus, WaitlistEntry, WaitlistStatus } from '../types'
 import {
   DEFAULT_AIRBNB_RATES,
   DEFAULT_HOUSEKEEPING_CHECKLIST,
@@ -31,11 +31,11 @@ import { hasRoomConflict, normalizeBooking, normalizePayment } from '../utils/bo
 import { getDefaultMessageTemplates } from '../utils/communications'
 import { computeBookingSlot } from '../utils/datetime'
 import { todayISO } from '../utils/dates'
-import { calculateBookingTotal, mergePropertyRates, roomHasAirConditioning } from '../utils/pricing'
+import { calculateBookingBreakdown, mergePropertyRates, roomHasAirConditioning } from '../utils/pricing'
 import { syncPublicPropertyListing } from './publicListings'
 import { db } from './firebase'
 
-type PropertyCollection = 'rooms' | 'guests' | 'bookings' | 'communications' | 'messageTemplates' | 'expenses' | 'waitlist'
+type PropertyCollection = 'rooms' | 'guests' | 'bookings' | 'communications' | 'messageTemplates' | 'expenses' | 'waitlist' | 'bookingRequests'
 
 function propertyDoc(propertyId: string) {
   return doc(db, 'properties', propertyId)
@@ -291,6 +291,7 @@ export async function applySettingsToBranches(
         name: (data?.name as string) || nextSettings.name,
         code: data?.code as string | undefined,
         address: (data?.address as string) || nextSettings.address,
+        region: (data?.region as string) || nextSettings.region || '',
         phone: (data?.phone as string) || nextSettings.phone,
         settings: nextSettings,
       })
@@ -313,6 +314,7 @@ export async function updatePropertySettings(
     {
       name: settings.name,
       address: settings.address,
+      region: settings.region || '',
       phone: settings.phone,
       settings,
     },
@@ -321,6 +323,7 @@ export async function updatePropertySettings(
   await syncPublicPropertyListing(propertyId, {
     name: settings.name,
     address: settings.address,
+    region: settings.region || '',
     phone: settings.phone,
     settings,
   })
@@ -476,6 +479,7 @@ export async function createRoomRecord(propertyId: string, input: RoomInput): Pr
     ...(input.nightlyPrice !== undefined && input.nightlyPrice > 0
       ? { nightlyPrice: input.nightlyPrice }
       : {}),
+    ...(input.imageUrl?.trim() ? { imageUrl: input.imageUrl.trim() } : {}),
   })
   return ref.id
 }
@@ -501,6 +505,7 @@ export async function updateRoomRecord(
       input.nightlyPrice !== undefined && input.nightlyPrice > 0
         ? input.nightlyPrice
         : deleteField(),
+    imageUrl: input.imageUrl?.trim() ? input.imageUrl.trim() : deleteField(),
     pricePerNight: deleteField(),
   })
 }
@@ -605,6 +610,22 @@ export async function cancelBookingRecord(
   await batch.commit()
 }
 
+export async function markBookingNoShowRecord(
+  propertyId: string,
+  bookingId: string,
+  roomId: string,
+  roomStatus: RoomStatus,
+): Promise<void> {
+  const batch = writeBatch(db)
+  batch.update(doc(propertyCollection(propertyId, 'bookings'), bookingId), {
+    status: 'no_show',
+  })
+  if (roomStatus === 'reserved') {
+    batch.update(doc(propertyCollection(propertyId, 'rooms'), roomId), { status: 'available' })
+  }
+  await batch.commit()
+}
+
 export async function createBookingRecord(
   propertyId: string,
   input: NewBookingInput,
@@ -648,7 +669,7 @@ export async function createBookingRecord(
   const bookingRef = doc(propertyCollection(propertyId, 'bookings'))
   const checkInToday = slot.checkIn === todayISO()
   const walkIn = input.walkIn === true
-  const standardAmount = calculateBookingTotal(settings.rates, room, input.rateType, {
+  const breakdown = calculateBookingBreakdown(settings.rates, room, input.rateType, {
     hours: input.hours,
     checkIn: slot.checkIn,
     checkOut: slot.checkOut,
@@ -656,6 +677,7 @@ export async function createBookingRecord(
     cleaningFee: input.cleaningFee,
     propertySettings: settings,
   })
+  const standardAmount = breakdown.total
   const hasCustomOverride =
     typeof input.customPriceOverride === 'number' &&
     !Number.isNaN(input.customPriceOverride) &&
@@ -683,6 +705,11 @@ export async function createBookingRecord(
     ...(input.rateType === 'per_hour' && input.hours ? { hours: input.hours } : {}),
     ...(input.nights ? { nights: input.nights } : {}),
     ...(input.cleaningFee !== undefined ? { cleaningFee: input.cleaningFee } : {}),
+    ...(breakdown.taxAmount > 0 ? { taxAmount: breakdown.taxAmount } : {}),
+    ...(breakdown.serviceChargeAmount > 0
+      ? { serviceChargeAmount: breakdown.serviceChargeAmount }
+      : {}),
+    ...(breakdown.discountAmount > 0 ? { discountAmount: breakdown.discountAmount } : {}),
     ...(input.doorCode ? { doorCode: input.doorCode } : {}),
     status: walkIn ? 'checked_in' : 'confirmed',
     baseAmount: totalAmount,
@@ -824,4 +851,56 @@ export async function deleteWaitlistRecord(
   entryId: string,
 ): Promise<void> {
   await deleteDoc(doc(propertyCollection(propertyId, 'waitlist'), entryId))
+}
+
+// ── Public Direct Booking Requests ──────────────────────────────────
+
+export function subscribeToBookingRequests(
+  propertyId: string,
+  onData: (requests: BookingRequest[]) => void,
+  onError: (error: Error) => void,
+): Unsubscribe {
+  return onSnapshot(
+    propertyCollection(propertyId, 'bookingRequests'),
+    (snapshot) => {
+      const items = snapshot.docs.map((d) => mapDoc<BookingRequest>(d))
+      items.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+      onData(items)
+    },
+    (err) => onError(err),
+  )
+}
+
+export async function createBookingRequestRecord(
+  input: NewBookingRequestInput,
+): Promise<string> {
+  const ref = doc(propertyCollection(input.propertyId, 'bookingRequests'))
+  await setDoc(
+    ref,
+    cleanUndefined({
+      ...input,
+      guestName: input.guestName.trim(),
+      guestPhone: input.guestPhone.trim(),
+      guestEmail: input.guestEmail?.trim() || undefined,
+      notes: input.notes?.trim() || undefined,
+      status: 'pending' as BookingRequestStatus,
+      createdAt: new Date().toISOString(),
+    }),
+  )
+  return ref.id
+}
+
+export async function updateBookingRequestStatus(
+  propertyId: string,
+  requestId: string,
+  status: BookingRequestStatus,
+  convertedBookingId?: string,
+): Promise<void> {
+  await updateDoc(
+    doc(propertyCollection(propertyId, 'bookingRequests'), requestId),
+    cleanUndefined({
+      status,
+      ...(convertedBookingId ? { convertedBookingId } : {}),
+    }),
+  )
 }

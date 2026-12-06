@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import {
   Button,
   Dialog,
@@ -17,6 +17,7 @@ import type { HotelRoomTier, PropertyCategory, Room, RoomInput, RoomType } from 
 import { ROOM_TYPES } from '../../types'
 import { useGuestplace } from '../../context/GuestplaceContext'
 import { formatMoney } from '../../utils/currency'
+import { compressImageFile } from '../../utils/image'
 
 interface RoomFormDialogProps {
   open: boolean
@@ -51,6 +52,7 @@ const emptyForm: RoomInput = {
   conditionNotes: '',
   doorCode: '',
   nightlyPrice: undefined,
+  imageUrl: '',
 }
 
 function parseAmenities(text: string): string[] {
@@ -86,6 +88,9 @@ export function RoomFormDialog({
   const [capacityText, setCapacityText] = useState('2')
   const [customRateText, setCustomRateText] = useState('')
   const [amenitiesText, setAmenitiesText] = useState('')
+  const [imageUrl, setImageUrl] = useState('')
+  const [uploadingImage, setUploadingImage] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -105,17 +110,20 @@ export function RoomFormDialog({
         conditionNotes: initial.conditionNotes ?? '',
         doorCode: initial.doorCode ?? '',
         nightlyPrice: initial.nightlyPrice,
+        imageUrl: initial.imageUrl ?? '',
       })
       setFloorText(String(initial.floor))
       setCapacityText(String(initial.capacity))
       setCustomRateText(initial.nightlyPrice ? String(initial.nightlyPrice) : '')
       setAmenitiesText(initial.amenities.join(', '))
+      setImageUrl(initial.imageUrl ?? '')
     } else {
       setForm(emptyForm)
       setFloorText('1')
       setCapacityText('2')
       setCustomRateText('')
       setAmenitiesText('')
+      setImageUrl('')
     }
     setSavedNotice(null)
     setError(null)
@@ -123,6 +131,22 @@ export function RoomFormDialog({
 
   const selectedAmenities = parseAmenities(amenitiesText)
   const selectedAmenitiesLower = new Set(selectedAmenities.map((a) => a.toLowerCase()))
+
+  const handleImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setError(null)
+    setUploadingImage(true)
+    try {
+      const compressed = await compressImageFile(file, 900, 900, 0.8)
+      setImageUrl(compressed)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to process image')
+    } finally {
+      setUploadingImage(false)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+  }
 
   const toggleAmenityChip = (amenity: string) => {
     const lower = amenity.toLowerCase()
@@ -185,6 +209,7 @@ export function RoomFormDialog({
         rateCategoryId: form.rateCategoryId || undefined,
         conditionNotes: form.conditionNotes?.trim() || undefined,
         nightlyPrice: parsedCustomRate,
+        imageUrl: imageUrl.trim() || undefined,
       })
 
       if (keepOpenForNext && !isEdit) {
@@ -195,8 +220,10 @@ export function RoomFormDialog({
           conditionNotes: '',
           doorCode: '',
           nightlyPrice: undefined,
+          imageUrl: '',
         }))
         setCustomRateText('')
+        setImageUrl('')
         setSavedNotice(`Added ${isAirbnb ? 'Unit' : 'Room'} ${number}. Ready for the next one.`)
       } else {
         onClose()
@@ -393,6 +420,46 @@ export function RoomFormDialog({
           fullWidth
           size="small"
         />
+
+        {/* Room / Unit Photo (shown on Public Stay Page) */}
+        <div className="rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)]/50 p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[var(--color-ink)]">
+              {isAirbnb ? 'Unit Photo (Optional)' : 'Room Photo (Optional)'}
+            </span>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleImageUpload}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={uploadingImage}
+              onClick={() => fileInputRef.current?.click()}
+              className="rounded-lg border border-[var(--color-line)] bg-white px-2.5 py-1 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-cream)]"
+            >
+              {uploadingImage ? 'Processing…' : imageUrl ? 'Change photo' : 'Upload photo'}
+            </button>
+          </div>
+          {imageUrl && (
+            <div className="flex items-center gap-2.5">
+              <img
+                src={imageUrl}
+                alt="Room preview"
+                className="h-12 w-16 rounded-lg object-cover border border-[var(--color-line)]"
+              />
+              <button
+                type="button"
+                onClick={() => setImageUrl('')}
+                className="text-xs text-rose-600 hover:underline"
+              >
+                Remove photo
+              </button>
+            </div>
+          )}
+        </div>
 
         <div className="space-y-2">
           <div className="flex flex-wrap gap-1.5">

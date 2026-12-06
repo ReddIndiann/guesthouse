@@ -3,6 +3,7 @@ import { collection, doc, getDocs, updateDoc } from 'firebase/firestore'
 import { db } from '../../lib/firebase'
 import type { Organization, PropertyItem } from '../../types/tenant'
 import type { StaffProfile } from '../../types/auth'
+import { formatBranchLocation } from '../../utils/location'
 import { AddStaffModal } from './AddStaffModal'
 
 interface AdminUsersTabProps {
@@ -63,8 +64,9 @@ export function AdminUsersTab({ organizations, adminUid }: AdminUsersTabProps) {
           organizationId: data.organizationId || '',
           name: data.name || data.settings?.name || 'Main Property',
           code: data.code,
-          address: data.address,
-          phone: data.phone,
+          address: data.address || data.settings?.address,
+          region: data.region || data.settings?.region,
+          phone: data.phone || data.settings?.phone,
           createdAt: data.createdAt || '',
         }
       })
@@ -357,11 +359,18 @@ export function AdminUsersTab({ organizations, adminUid }: AdminUsersTabProps) {
 
                       {/* Assigned Branch */}
                       <td className="py-3 px-4">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[var(--color-ink)]">{propName}</span>
-                          {propCode && (
-                            <span className="rounded bg-[var(--color-cream)] border border-[var(--color-line)] px-1 py-0.2 text-[9px] font-mono text-[var(--color-muted)]">
-                              {propCode}
+                        <div className="flex flex-col gap-0.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[var(--color-ink)]">{propName}</span>
+                            {propCode && (
+                              <span className="rounded bg-[var(--color-cream)] border border-[var(--color-line)] px-1 py-0.2 text-[9px] font-mono text-[var(--color-muted)]">
+                                {propCode}
+                              </span>
+                            )}
+                          </div>
+                          {formatBranchLocation(prop) && (
+                            <span className="text-[11px] text-[var(--color-muted)]">
+                              {formatBranchLocation(prop)}
                             </span>
                           )}
                         </div>

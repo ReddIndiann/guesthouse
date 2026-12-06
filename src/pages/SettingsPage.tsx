@@ -21,6 +21,7 @@ import { useAuth } from '../context/AuthContext'
 import { useTenant } from '../context/TenantContext'
 import { applySettingsToBranches, type BranchSyncSections } from '../lib/firestore'
 import { formatMoney } from '../utils/currency'
+import { formatBranchLocation, GHANA_REGIONS } from '../utils/location'
 import { getExtraHourRate, getHourlyTiers, syncBandWithTiers } from '../utils/pricing'
 import { applyThemeToDocument } from '../utils/theme'
 import { PropertyTypeIcon } from '../components/ui/PropertyTypeIcon'
@@ -412,6 +413,10 @@ export function SettingsPage() {
 
   const branchDisplayName = currentProperty?.name || form.name || 'Branch'
   const branchDisplayCode = currentProperty?.code
+  const branchDisplayLocation = formatBranchLocation({
+    region: form.region || currentProperty?.region,
+    address: form.address || currentProperty?.address,
+  })
 
   return (
     <div>
@@ -423,12 +428,17 @@ export function SettingsPage() {
       <Panel>
         {/* Branch Context Banner */}
         <div className="mb-6 rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)] p-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold text-[var(--color-ink)]">Current Branch:</span>
             <span className="font-medium text-[var(--color-ink)]">{branchDisplayName}</span>
             {branchDisplayCode && (
               <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] border border-[var(--color-line)] text-[var(--color-muted)]">
                 {branchDisplayCode}
+              </span>
+            )}
+            {branchDisplayLocation && (
+              <span className="rounded bg-white px-2 py-0.5 text-[11px] border border-[var(--color-line)] text-[var(--color-muted)]">
+                {branchDisplayLocation}
               </span>
             )}
             {organization?.name && (
@@ -526,7 +536,7 @@ export function SettingsPage() {
             <label className="flex flex-col gap-1.5 text-sm">
               <span className="font-medium">Property name</span>
               <input
-                value={form.name}
+                value={form.name ?? ''}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
                 disabled={!canEdit}
                 required
@@ -534,21 +544,40 @@ export function SettingsPage() {
               />
             </label>
 
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium">Address</span>
-              <input
-                value={form.address}
-                onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
-                disabled={!canEdit}
-                placeholder="Street, city"
-                className="rounded-lg border border-[var(--color-line)] bg-[var(--color-cream)] px-3 py-2.5 disabled:opacity-60"
-              />
-            </label>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="flex flex-col gap-1.5 text-sm">
+                <span className="font-medium">Region</span>
+                <input
+                  list="settings-branch-regions"
+                  value={form.region ?? ''}
+                  onChange={(e) => setForm((f) => ({ ...f, region: e.target.value }))}
+                  disabled={!canEdit}
+                  placeholder="e.g. Greater Accra, Ashanti"
+                  className="rounded-lg border border-[var(--color-line)] bg-[var(--color-cream)] px-3 py-2.5 disabled:opacity-60"
+                />
+                <datalist id="settings-branch-regions">
+                  {GHANA_REGIONS.map((r) => (
+                    <option key={r} value={r} />
+                  ))}
+                </datalist>
+              </label>
+
+              <label className="flex flex-col gap-1.5 text-sm">
+                <span className="font-medium">City / Street address</span>
+                <input
+                  value={form.address ?? ''}
+                  onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
+                  disabled={!canEdit}
+                  placeholder="Street, neighborhood, town"
+                  className="rounded-lg border border-[var(--color-line)] bg-[var(--color-cream)] px-3 py-2.5 disabled:opacity-60"
+                />
+              </label>
+            </div>
 
             <label className="flex flex-col gap-1.5 text-sm">
               <span className="font-medium">Phone</span>
               <input
-                value={form.phone}
+                value={form.phone ?? ''}
                 onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
                 disabled={!canEdit}
                 placeholder="+233 ..."
@@ -600,7 +629,7 @@ export function SettingsPage() {
                 <span className="font-medium">Check-in time</span>
                 <input
                   type="time"
-                  value={form.checkInTime}
+                  value={form.checkInTime ?? '14:00'}
                   onChange={(e) => setForm((f) => ({ ...f, checkInTime: e.target.value }))}
                   disabled={!canEdit}
                   className="rounded-lg border border-[var(--color-line)] bg-[var(--color-cream)] px-3 py-2.5 disabled:opacity-60"
@@ -610,7 +639,7 @@ export function SettingsPage() {
                 <span className="font-medium">Check-out time</span>
                 <input
                   type="time"
-                  value={form.checkOutTime}
+                  value={form.checkOutTime ?? '11:00'}
                   onChange={(e) => setForm((f) => ({ ...f, checkOutTime: e.target.value }))}
                   disabled={!canEdit}
                   className="rounded-lg border border-[var(--color-line)] bg-[var(--color-cream)] px-3 py-2.5 disabled:opacity-60"
@@ -1185,6 +1214,109 @@ export function SettingsPage() {
           )}
           </div>
 
+          {/* Taxes, Service Charge, Long-Stay Discounts & House Rules */}
+          <div className="space-y-4 pt-2 border-t border-[var(--color-line)]">
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--color-ink)]">
+                Taxes, Service Charge &amp; Long-Stay Discounts
+              </h2>
+              <p className="text-xs text-[var(--color-muted)] mt-0.5">
+                Optional percentages automatically applied to new bookings (leave at 0 if not applicable).
+              </p>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <label className="flex flex-col gap-1 text-xs rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)] p-3">
+                <span className="font-medium text-[var(--color-ink)]">Tax / VAT / Levy (%)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={form.taxRatePercent ?? 0}
+                  disabled={!canEdit}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      taxRatePercent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="rounded-lg border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-sm disabled:opacity-60"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1 text-xs rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)] p-3">
+                <span className="font-medium text-[var(--color-ink)]">Service Charge (%)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={form.serviceChargePercent ?? 0}
+                  disabled={!canEdit}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      serviceChargePercent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="rounded-lg border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-sm disabled:opacity-60"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1 text-xs rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)] p-3">
+                <span className="font-medium text-[var(--color-ink)]">7+ Night Discount (%)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={form.weeklyDiscountPercent ?? 0}
+                  disabled={!canEdit}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      weeklyDiscountPercent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="rounded-lg border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-sm disabled:opacity-60"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1 text-xs rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)] p-3">
+                <span className="font-medium text-[var(--color-ink)]">28+ Night Discount (%)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={form.monthlyDiscountPercent ?? 0}
+                  disabled={!canEdit}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      monthlyDiscountPercent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="rounded-lg border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-sm disabled:opacity-60"
+                />
+              </label>
+            </div>
+
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium">House Rules (Optional)</span>
+              <textarea
+                rows={2}
+                value={form.houseRules ?? ''}
+                disabled={!canEdit}
+                onChange={(e) => setForm((f) => ({ ...f, houseRules: e.target.value }))}
+                placeholder="e.g. No smoking indoors · Quiet hours after 10 PM · Valid ID required at check-in"
+                className="rounded-lg border border-[var(--color-line)] bg-[var(--color-cream)] px-3 py-2 text-sm disabled:opacity-60"
+              />
+              <span className="text-[11px] text-[var(--color-muted)]">
+                Shown on your Public Guest Page so guests know your policies before booking.
+              </span>
+            </label>
+          </div>
+
           {/* Multi-Branch Sync Controls (Org Admins / Super Admins with 2+ branches) */}
           {canSyncToOtherBranches && (
             <div className="rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)]/80 p-4 space-y-3">
@@ -1289,6 +1421,7 @@ export function SettingsPage() {
                     <div className="flex flex-wrap gap-2">
                       {otherBranches.map((branch) => {
                         const checked = validTargetBranchIds.includes(branch.id)
+                        const branchLoc = formatBranchLocation(branch)
                         return (
                           <label
                             key={branch.id}
@@ -1313,9 +1446,12 @@ export function SettingsPage() {
                               className="h-3.5 w-3.5 rounded accent-[var(--color-accent)]"
                             />
                             <span>{branch.name}</span>
+                            {branchLoc && (
+                              <span className="text-[11px] opacity-80">· {branchLoc}</span>
+                            )}
                             {branch.code && (
                               <span className="font-mono text-[10px] opacity-75">
-                                {branch.code}
+                                ({branch.code})
                               </span>
                             )}
                           </label>

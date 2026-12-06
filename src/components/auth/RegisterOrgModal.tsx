@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { registerOrganization } from '../../lib/tenants'
+import { GHANA_REGIONS } from '../../utils/location'
 import { PropertyTypeIcon } from '../ui/PropertyTypeIcon'
 
 interface RegisterOrgModalProps {
@@ -23,6 +24,10 @@ export function RegisterOrgModal({ open, onClose, onSuccess }: RegisterOrgModalP
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [location, setLocation] = useState('')
+  const [region, setRegion] = useState('')
+  const [latitude, setLatitude] = useState('')
+  const [longitude, setLongitude] = useState('')
+  const [locatingGps, setLocatingGps] = useState(false)
   const [propertyType, setPropertyType] = useState<PropertyType>('guesthouse')
   const [unitsRange, setUnitsRange] = useState('6 - 15 rooms / units')
   const [estimatedProperties, setEstimatedProperties] = useState<number>(1)
@@ -39,6 +44,9 @@ export function RegisterOrgModal({ open, onClose, onSuccess }: RegisterOrgModalP
     setEmail('')
     setPhone('')
     setLocation('')
+    setRegion('')
+    setLatitude('')
+    setLongitude('')
     setPropertyType('guesthouse')
     setUnitsRange('6 - 15 rooms / units')
     setEstimatedProperties(1)
@@ -52,10 +60,34 @@ export function RegisterOrgModal({ open, onClose, onSuccess }: RegisterOrgModalP
     onClose()
   }
 
+  const handleDetectLocation = () => {
+    if (!navigator.geolocation) {
+      setError('Geolocation is not supported by your browser')
+      return
+    }
+    setLocatingGps(true)
+    setError(null)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLatitude(pos.coords.latitude.toFixed(6))
+        setLongitude(pos.coords.longitude.toFixed(6))
+        setLocatingGps(false)
+      },
+      (err) => {
+        setLocatingGps(false)
+        setError(err.message || 'Unable to retrieve your current GPS coordinates')
+      },
+      { timeout: 10000, enableHighAccuracy: true },
+    )
+  }
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setError(null)
     setSubmitting(true)
+
+    const parsedLat = latitude.trim() !== '' ? parseFloat(latitude.trim()) : undefined
+    const parsedLng = longitude.trim() !== '' ? parseFloat(longitude.trim()) : undefined
 
     try {
       await registerOrganization({
@@ -64,6 +96,9 @@ export function RegisterOrgModal({ open, onClose, onSuccess }: RegisterOrgModalP
         email: email.trim(),
         phone: phone.trim() || undefined,
         location: location.trim() || undefined,
+        region: region.trim() || undefined,
+        latitude: typeof parsedLat === 'number' && !isNaN(parsedLat) ? parsedLat : undefined,
+        longitude: typeof parsedLng === 'number' && !isNaN(parsedLng) ? parsedLng : undefined,
         propertyType,
         unitsRange,
         estimatedProperties,
@@ -146,7 +181,7 @@ export function RegisterOrgModal({ open, onClose, onSuccess }: RegisterOrgModalP
                   Hotels · Guest Houses · Airbnbs
                 </div>
                 <h2 className="text-lg font-serif font-bold text-[var(--color-ink)]">
-                  Get your property on Guestplace
+                  Get your property on Haven Canyon
                 </h2>
                 <p className="text-xs text-[var(--color-muted)] mt-0.5">
                   Built for hotel managers, guest house owners, and short-stay Airbnb hosts.
@@ -267,20 +302,42 @@ export function RegisterOrgModal({ open, onClose, onSuccess }: RegisterOrgModalP
                 </div>
               </div>
 
-              {/* Location, Units & Branches */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* Region, City / Location, Units & Branches */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-[var(--color-muted)] mb-1">
-                    City / Location
+                    Region
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. Accra, East Legon"
+                    list="register-org-regions"
+                    placeholder="e.g. Greater Accra"
+                    value={region}
+                    onChange={(e) => setRegion(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--color-line)] bg-[var(--color-cream)] px-3 py-2 text-sm text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-accent)] focus:bg-white transition"
+                  />
+                  <datalist id="register-org-regions">
+                    {GHANA_REGIONS.map((r) => (
+                      <option key={r} value={r} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[var(--color-muted)] mb-1">
+                    City / Town / Area
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. East Legon, Accra"
                     value={location}
                     onChange={(e) => setLocation(e.target.value)}
                     className="w-full rounded-lg border border-[var(--color-line)] bg-[var(--color-cream)] px-3 py-2 text-sm text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-accent)] focus:bg-white transition"
                   />
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
 
                 <div>
                   <label className="block text-xs font-medium text-[var(--color-muted)] mb-1">
@@ -313,6 +370,41 @@ export function RegisterOrgModal({ open, onClose, onSuccess }: RegisterOrgModalP
                     <option value={5}>4 – 10 locations</option>
                     <option value={15}>10+ locations</option>
                   </select>
+                </div>
+              </div>
+
+              {/* Optional GPS Coordinates */}
+              <div className="rounded-xl border border-[var(--color-line)] p-3 bg-[var(--color-cream)]/50 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-medium text-[var(--color-muted)]">
+                    GPS Coordinates (Optional — helps guests find you on Google Maps)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleDetectLocation}
+                    disabled={locatingGps}
+                    className="text-[11px] font-medium text-[var(--color-accent)] hover:underline disabled:opacity-50"
+                  >
+                    {locatingGps ? 'Detecting…' : 'Use my GPS'}
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    step="any"
+                    placeholder="Latitude (e.g. 5.6037)"
+                    value={latitude}
+                    onChange={(e) => setLatitude(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-xs text-[var(--color-ink)]"
+                  />
+                  <input
+                    type="number"
+                    step="any"
+                    placeholder="Longitude (e.g. -0.1870)"
+                    value={longitude}
+                    onChange={(e) => setLongitude(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-xs text-[var(--color-ink)]"
+                  />
                 </div>
               </div>
 

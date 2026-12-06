@@ -28,7 +28,9 @@ import {
   ensureDefaultMessageTemplates,
   deleteRoomRecord,
   deleteWaitlistRecord,
+  markBookingNoShowRecord,
   markRoomReady,
+  subscribeToBookingRequests,
   subscribeToBookings,
   subscribeToCommunications,
   subscribeToMessageTemplates,
@@ -37,6 +39,7 @@ import {
   subscribeToRooms,
   subscribeToWaitlist,
   updateBookingPayment,
+  updateBookingRequestStatus,
   updateMessageTemplateRecord,
   updatePropertySettings,
   updateRoomRecord,
@@ -52,6 +55,7 @@ import { calculateBookingTotal, roomHasAirConditioning } from '../utils/pricing'
 import {
   DEFAULT_PROPERTY_SETTINGS,
   type Booking,
+  type BookingRequest,
   type Communication,
   type Guest,
   type GuestSuggestion,
@@ -77,6 +81,7 @@ interface GuestplaceContextValue {
   guests: Guest[]
   bookings: Booking[]
   waitlist: WaitlistEntry[]
+  bookingRequests: BookingRequest[]
   matchingWaitlistOpenings: WaitlistOpeningMatch[]
   communications: Communication[]
   messageTemplates: MessageTemplate[]
@@ -97,12 +102,15 @@ interface GuestplaceContextValue {
   checkOut: (bookingId: string, settlement?: SettlementInput) => Promise<void>
   createBooking: (input: NewBookingInput) => Promise<string>
   cancelBooking: (bookingId: string) => Promise<void>
+  markBookingNoShow: (bookingId: string) => Promise<void>
   updatePayment: (bookingId: string, amountPaid: number) => Promise<void>
   updateSettings: (settings: PropertySettings) => Promise<void>
   addToWaitlist: (input: NewWaitlistInput) => Promise<string>
   markWaitlistNotified: (entryId: string) => Promise<void>
   markWaitlistBooked: (entryId: string, bookingId: string) => Promise<void>
   removeWaitlistEntry: (entryId: string) => Promise<void>
+  approveBookingRequest: (requestId: string, bookingId: string) => Promise<void>
+  declineBookingRequest: (requestId: string) => Promise<void>
   sendCommunication: (input: NewCommunicationInput) => Promise<void>
   addMessageTemplate: (input: MessageTemplateInput) => Promise<void>
   updateMessageTemplate: (id: string, input: MessageTemplateInput) => Promise<void>
@@ -121,6 +129,7 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
   const [guests, setGuests] = useState<Guest[]>([])
   const [bookings, setBookings] = useState<Booking[]>([])
   const [waitlist, setWaitlist] = useState<WaitlistEntry[]>([])
+  const [bookingRequests, setBookingRequests] = useState<BookingRequest[]>([])
   const [communications, setCommunications] = useState<Communication[]>([])
   const [messageTemplates, setMessageTemplates] = useState<MessageTemplate[]>([])
   const [suggestions, setSuggestions] = useState<GuestSuggestion[]>([])
@@ -255,9 +264,17 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
       unsubs.push(
         subscribeToWaitlist(propertyId, setWaitlist, handleSecondaryError('waitlist')),
       )
+      unsubs.push(
+        subscribeToBookingRequests(
+          propertyId,
+          setBookingRequests,
+          handleSecondaryError('bookingRequests'),
+        ),
+      )
     } else {
       setBookings([])
       setWaitlist([])
+      setBookingRequests([])
       setBookingsLoaded(false)
     }
 
@@ -283,6 +300,7 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
       name: currentProperty?.name || settings.name,
       code: currentProperty?.code,
       address: currentProperty?.address || settings.address,
+      region: currentProperty?.region || settings.region,
       phone: currentProperty?.phone || settings.phone,
       imageUrl: currentProperty?.imageUrl,
       latitude: currentProperty?.latitude,
@@ -295,6 +313,7 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
       name: syncPayload.name,
       code: syncPayload.code,
       address: syncPayload.address,
+      region: syncPayload.region,
       phone: syncPayload.phone,
       imageUrl: syncPayload.imageUrl,
       latitude: syncPayload.latitude,
@@ -307,6 +326,7 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
       rates: settings.rates,
       hotelRates: settings.hotelRates,
       airbnbRates: settings.airbnbRates,
+      houseRules: settings.houseRules,
       roomsSig: rooms.map((r) => [
         r.id,
         r.status,
@@ -317,6 +337,7 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
         r.rateTier,
         r.rateCategoryId,
         r.nightlyPrice,
+        r.imageUrl,
         r.amenities,
       ]),
     })
@@ -669,6 +690,46 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
     [propertyId],
   )
 
+  const markBookingNoShow = useCallback(
+    async (bookingId: string) => {
+      if (!propertyId) return
+      const booking = bookings.find((b) => b.id === bookingId)
+      if (!booking) return
+      const room = rooms.find((r) => r.id === booking.roomId)
+      await markBookingNoShowRecord(
+        propertyId,
+        bookingId,
+        booking.roomId,
+        room?.status ?? 'available',
+      )
+      await logActivity(propertyId, {
+        action: 'booking_no_show',
+        entityType: 'booking',
+        entityId: bookingId,
+        details: room ? `Room ${room.number}` : undefined,
+        performedBy: user?.uid ?? '',
+        performedByName: profile?.displayName ?? 'Staff',
+      }).catch(console.error)
+    },
+    [propertyId, bookings, rooms, user, profile],
+  )
+
+  const approveBookingRequest = useCallback(
+    async (requestId: string, bookingId: string) => {
+      if (!propertyId) return
+      await updateBookingRequestStatus(propertyId, requestId, 'approved', bookingId)
+    },
+    [propertyId],
+  )
+
+  const declineBookingRequest = useCallback(
+    async (requestId: string) => {
+      if (!propertyId) return
+      await updateBookingRequestStatus(propertyId, requestId, 'declined')
+    },
+    [propertyId],
+  )
+
   // Live detection: which active waitlisted guests now have an open matching room for their dates?
   const matchingWaitlistOpenings = useMemo<WaitlistOpeningMatch[]>(() => {
     const today = todayISO()
@@ -709,6 +770,7 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
       guests,
       bookings,
       waitlist,
+      bookingRequests,
       matchingWaitlistOpenings,
       communications,
       messageTemplates,
@@ -729,12 +791,15 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
       checkOut,
       createBooking,
       cancelBooking,
+      markBookingNoShow,
       updatePayment,
       updateSettings,
       addToWaitlist,
       markWaitlistNotified,
       markWaitlistBooked,
       removeWaitlistEntry,
+      approveBookingRequest,
+      declineBookingRequest,
       sendCommunication,
       addMessageTemplate,
       updateMessageTemplate,
@@ -749,6 +814,7 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
       guests,
       bookings,
       waitlist,
+      bookingRequests,
       matchingWaitlistOpenings,
       communications,
       messageTemplates,
@@ -769,12 +835,15 @@ export function GuestplaceProvider({ children }: { children: ReactNode }) {
       checkOut,
       createBooking,
       cancelBooking,
+      markBookingNoShow,
       updatePayment,
       updateSettings,
       addToWaitlist,
       markWaitlistNotified,
       markWaitlistBooked,
       removeWaitlistEntry,
+      approveBookingRequest,
+      declineBookingRequest,
       sendCommunication,
       addMessageTemplate,
       updateMessageTemplate,

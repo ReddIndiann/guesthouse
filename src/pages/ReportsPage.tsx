@@ -12,6 +12,7 @@ import {
 } from '../utils/analytics'
 import { todayISO } from '../utils/dates'
 import { formatMoney } from '../utils/currency'
+import { downloadCsv } from '../utils/exportCsv'
 import { rateTypeReportLabel } from '../utils/reports'
 import type { BookingRateType, ExpenseCategory } from '../types'
 import { ExpenseCategoryIcon } from '../components/ui/ExpenseCategoryIcon'
@@ -151,12 +152,38 @@ export function ReportsPage() {
             >
               {showAudit ? 'Hide' : 'Show'} activity log
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                downloadCsv(
+                  `guestplace-revenue-${period}-${today}.csv`,
+                  ['Rate Type', 'Stays', 'Billed (GHS)', 'Collected (GHS)'],
+                  rateTypes.map((type) => [
+                    rateTypeReportLabel(type),
+                    analytics.byRateType[type].count,
+                    analytics.byRateType[type].revenue,
+                    analytics.byRateType[type].collected,
+                  ]),
+                )
+              }}
+              className="rounded-full bg-white px-4 py-1.5 text-xs font-medium text-[var(--color-ink)] border border-[var(--color-line)] hover:bg-[var(--color-cream)]"
+            >
+              Export CSV
+            </button>
           </div>
 
-          <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
             <Panel className="!p-4 text-center">
               <p className="text-xs text-[var(--color-muted)]">Occupancy</p>
               <p className="text-xl font-semibold mt-1">{analytics.occupancyPercent}%</p>
+            </Panel>
+            <Panel className="!p-4 text-center">
+              <p className="text-xs text-[var(--color-muted)]">ADR</p>
+              <p className="text-xl font-semibold mt-1">{formatMoney(analytics.adr)}</p>
+            </Panel>
+            <Panel className="!p-4 text-center">
+              <p className="text-xs text-[var(--color-muted)]">RevPAR</p>
+              <p className="text-xl font-semibold mt-1">{formatMoney(analytics.revPar)}</p>
             </Panel>
             <Panel className="!p-4 text-center">
               <p className="text-xs text-[var(--color-muted)]">Gross Revenue</p>

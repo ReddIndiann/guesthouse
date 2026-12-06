@@ -74,6 +74,7 @@ export function AdminOrgsTab({ organizations, adminUid, initialFilter = 'all' }:
         org.contactEmail.toLowerCase().includes(q) ||
         org.ownerName?.toLowerCase().includes(q) ||
         org.slug?.toLowerCase().includes(q) ||
+        (org.region && org.region.toLowerCase().includes(q)) ||
         (org.location && org.location.toLowerCase().includes(q))
       )
     })
@@ -429,15 +430,15 @@ export function AdminOrgsTab({ organizations, adminUid, initialFilter = 'all' }:
                       </div>
 
                       {/* Location & GPS */}
-                      {(org.location || (org.latitude != null && org.longitude != null)) && (
+                      {(org.region || org.location || (org.latitude != null && org.longitude != null)) && (
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--color-ink)]">
-                          {org.location && (
+                          {(org.region || org.location) && (
                             <span className="inline-flex items-center gap-1">
                               <svg className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                 <path d="M12 21s-8-4.5-8-11.8A8 8 0 0 1 12 2a8 8 0 0 1 8 7.2c0 7.3-8 11.8-8 11.8z" />
                                 <circle cx="12" cy="10" r="3" />
                               </svg>
-                              <span>{org.location}</span>
+                              <span>{[org.location, org.region].filter(Boolean).join(', ')}</span>
                             </span>
                           )}
 

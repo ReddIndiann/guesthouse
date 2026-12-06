@@ -250,7 +250,7 @@ export function AppLayout() {
         <div className="border-b border-[var(--color-line)] px-5 py-4 space-y-2.5">
           <div className="flex items-center justify-between">
             <p className="truncate text-base font-bold tracking-tight text-[var(--color-ink)]">
-              Guestplace
+              Haven Canyon
             </p>
             {profile?.isSuperAdmin && (
               <NavLink
@@ -405,7 +405,7 @@ export function AppLayout() {
           </button>
           <div className="min-w-0 flex-1">
             <p className="truncate font-semibold text-[var(--color-ink)]">
-              {settings.name || 'Guestplace'}
+              {settings.name || 'Haven Canyon'}
             </p>
           </div>
           {profile?.isSuperAdmin && (

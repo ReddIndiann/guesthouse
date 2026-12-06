@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { LoadingScreen } from '../components/ui/LoadingScreen'
 import { RegisterOrgModal } from '../components/auth/RegisterOrgModal'
@@ -33,11 +33,16 @@ export function LoginPage() {
     <div className="flex min-h-dvh items-center justify-center bg-[var(--color-cream)] px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="mb-8 text-center">
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--color-ink)]">
-            Guestplace
-          </h1>
-          <p className="mt-2 text-sm text-[var(--color-muted)]">
-            Staff sign in — accounts are created by an administrator
+          <img
+            src="/haven-canyon-logo.webp"
+            alt="Haven Canyon"
+            className="mx-auto h-16 w-auto object-contain"
+          />
+          <p className="mt-3 text-sm font-medium tracking-wide text-[var(--color-ink)]">
+            One Platform. Every Stay.
+          </p>
+          <p className="mt-1 text-xs text-[var(--color-muted)]">
+            Hospitality management, made effortless.
           </p>
         </div>
 
@@ -149,6 +154,16 @@ export function LoginPage() {
               Get Started
             </span>
           </button>
+
+          <p className="pt-2 text-[11px] text-[var(--color-muted)]">
+            <Link to="/terms" className="hover:text-[var(--color-ink)] hover:underline">
+              Terms of Service
+            </Link>
+            <span className="mx-2">·</span>
+            <Link to="/privacy" className="hover:text-[var(--color-ink)] hover:underline">
+              Privacy Policy
+            </Link>
+          </p>
         </div>
       </div>
 

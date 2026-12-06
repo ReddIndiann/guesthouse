@@ -2,6 +2,7 @@ import { useState, useRef, type FormEvent, type ChangeEvent } from 'react'
 import { createOrganizationDirectly } from '../../lib/tenants'
 import type { OrganizationPlan } from '../../types/tenant'
 import { compressImageFile } from '../../utils/image'
+import { GHANA_REGIONS } from '../../utils/location'
 import { PRESET_COLOR_THEMES } from '../../utils/theme'
 
 interface CreateOrgModalProps {
@@ -27,6 +28,7 @@ export function CreateOrgModal({ open, onClose, adminUid, onCreated }: CreateOrg
   const [imageUrl, setImageUrl] = useState('')
   const [uploadingImage, setUploadingImage] = useState(false)
   const [location, setLocation] = useState('')
+  const [region, setRegion] = useState('')
   const [latitude, setLatitude] = useState('')
   const [longitude, setLongitude] = useState('')
   const [locatingGps, setLocatingGps] = useState(false)
@@ -98,6 +100,7 @@ export function CreateOrgModal({ open, onClose, adminUid, onCreated }: CreateOrg
           notes: notes.trim() || undefined,
           imageUrl: imageUrl.trim() || undefined,
           location: location.trim() || undefined,
+          region: region.trim() || undefined,
           latitude: typeof parsedLat === 'number' && !isNaN(parsedLat) ? parsedLat : undefined,
           longitude: typeof parsedLng === 'number' && !isNaN(parsedLng) ? parsedLng : undefined,
           accentColor,
@@ -270,17 +273,37 @@ export function CreateOrgModal({ open, onClose, adminUid, onCreated }: CreateOrg
 
           {/* Location & GPS Coordinates */}
           <div className="rounded-xl border border-[var(--color-line)] p-3.5 bg-[var(--color-cream)]/50 space-y-3">
-            <div>
-              <label className="block text-xs font-medium text-[var(--color-ink)] mb-1">
-                Location & address
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. 14 Marina Road, Airport Residential, Accra"
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-                className="w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-accent)] transition"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--color-ink)] mb-1">
+                  Region
+                </label>
+                <input
+                  type="text"
+                  list="create-org-regions"
+                  placeholder="e.g. Greater Accra"
+                  value={region}
+                  onChange={(e) => setRegion(e.target.value)}
+                  className="w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-accent)] transition"
+                />
+                <datalist id="create-org-regions">
+                  {GHANA_REGIONS.map((r) => (
+                    <option key={r} value={r} />
+                  ))}
+                </datalist>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--color-ink)] mb-1">
+                  City / Address
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. 14 Marina Road, Airport Residential"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  className="w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-accent)] transition"
+                />
+              </div>
             </div>
 
             <div>

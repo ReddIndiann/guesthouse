@@ -14,7 +14,7 @@ import {
   useTheme,
 } from '@mui/material'
 import { useGuestplace } from '../../context/GuestplaceContext'
-import type { BookingRateType, WaitlistEntry } from '../../types'
+import type { BookingRateType, BookingRequest, WaitlistEntry } from '../../types'
 import { hasRoomConflict } from '../../utils/bookings'
 import { addDaysISO, nightsBetween, todayISO } from '../../utils/dates'
 import { computeBookingSlot, nowTimeString } from '../../utils/datetime'
@@ -32,7 +32,9 @@ interface NewBookingDialogProps {
   open: boolean
   onClose: () => void
   preselectedRoomId?: string
+  initialCheckIn?: string
   initialWaitlistEntry?: WaitlistEntry | null
+  initialBookingRequest?: BookingRequest | null
 }
 
 type AcPreference = 'any' | 'ac' | 'non_ac'
@@ -41,12 +43,21 @@ export function NewBookingDialog({
   open,
   onClose,
   preselectedRoomId,
+  initialCheckIn,
   initialWaitlistEntry,
+  initialBookingRequest,
 }: NewBookingDialogProps) {
   const theme = useTheme()
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'))
-  const { rooms, bookings, settings, createBooking, addToWaitlist, markWaitlistBooked } =
-    useGuestplace()
+  const {
+    rooms,
+    bookings,
+    settings,
+    createBooking,
+    addToWaitlist,
+    markWaitlistBooked,
+    approveBookingRequest,
+  } = useGuestplace()
 
   const isAirbnb = settings.propertyType === 'airbnb'
   const isHotel = settings.propertyType === 'hotel' || settings.propertyType === 'resort'
@@ -120,16 +131,38 @@ export function NewBookingDialog({
       return
     }
 
-    const today = todayISO()
+    if (initialBookingRequest) {
+      setName(initialBookingRequest.guestName)
+      setPhone(initialBookingRequest.guestPhone)
+      setEmail(initialBookingRequest.guestEmail ?? '')
+      setIdNumber('')
+      setRateType(initialBookingRequest.rateType)
+      setCheckIn(initialBookingRequest.checkIn)
+      setCheckOut(initialBookingRequest.checkOut)
+      setNotes(
+        [
+          initialBookingRequest.categoryName
+            ? `Requested: ${initialBookingRequest.categoryName}`
+            : '',
+          initialBookingRequest.notes ?? '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      )
+      setRoomId(initialBookingRequest.roomId ?? '')
+      return
+    }
+
+    const startDate = initialCheckIn || todayISO()
     setRoomId(preselectedRoomId ?? '')
     setRateType(isNightlyModel ? 'nightly' : 'full_day')
-    setCheckIn(today)
-    setCheckOut(addDaysISO(today, 1))
+    setCheckIn(startDate)
+    setCheckOut(addDaysISO(startDate, 1))
     setCheckInTime(nowTimeString())
     setHours(2)
     setAcPreference('any')
     setPreferredRoomId('')
-  }, [open, preselectedRoomId, initialWaitlistEntry, isNightlyModel])
+  }, [open, preselectedRoomId, initialCheckIn, initialWaitlistEntry, initialBookingRequest, isNightlyModel])
 
   useEffect(() => {
     if (isShortStay) {
@@ -377,6 +410,9 @@ export function NewBookingDialog({
 
       if (initialWaitlistEntry) {
         await markWaitlistBooked(initialWaitlistEntry.id, bookingId).catch(console.error)
+      }
+      if (initialBookingRequest) {
+        await approveBookingRequest(initialBookingRequest.id, bookingId).catch(console.error)
       }
 
       reset()

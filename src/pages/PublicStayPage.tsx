@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useParams, Link } from 'react-router-dom'
+import { createBookingRequestRecord } from '../lib/firestore'
 import { loadPublicPropertyListing } from '../lib/publicListings'
 import type { PublicPropertyListing } from '../types/tenant'
+import { addDaysISO, todayISO } from '../utils/dates'
 import { formatMoney } from '../utils/currency'
+import { formatBranchLocation } from '../utils/location'
 import { getHourlyTiers } from '../utils/pricing'
 
 export function PublicStayPage() {
@@ -10,6 +13,21 @@ export function PublicStayPage() {
   const [listing, setListing] = useState<PublicPropertyListing | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+
+  // Direct booking request modal state
+  const [requestOpen, setRequestOpen] = useState(false)
+  const [reqCategory, setReqCategory] = useState('')
+  const [reqUnitId, setReqUnitId] = useState('')
+  const [reqCheckIn, setReqCheckIn] = useState(todayISO())
+  const [reqCheckOut, setReqCheckOut] = useState(addDaysISO(todayISO(), 1))
+  const [reqGuests, setReqGuests] = useState(1)
+  const [reqName, setReqName] = useState('')
+  const [reqPhone, setReqPhone] = useState('')
+  const [reqEmail, setReqEmail] = useState('')
+  const [reqNotes, setReqNotes] = useState('')
+  const [reqSubmitting, setReqSubmitting] = useState(false)
+  const [reqError, setReqError] = useState<string | null>(null)
+  const [reqSuccess, setReqSuccess] = useState(false)
 
   useEffect(() => {
     if (!identifier) {
@@ -69,6 +87,7 @@ export function PublicStayPage() {
   }
 
   const propName = listing.name || 'Guest House'
+  const branchLocation = formatBranchLocation(listing)
   const propertyType = listing.propertyType
   const isHotel = propertyType === 'hotel'
   const isResort = propertyType === 'resort'
@@ -243,6 +262,47 @@ export function PublicStayPage() {
   const gridColsClass = (count: number) =>
     count <= 1 ? 'sm:grid-cols-1 max-w-md' : count === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'
 
+  const openBookingRequest = (categoryLabel?: string, unitId?: string) => {
+    setReqCategory(categoryLabel || '')
+    setReqUnitId(unitId || '')
+    setReqError(null)
+    setReqSuccess(false)
+    setRequestOpen(true)
+  }
+
+  const handleBookingRequestSubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!listing || !reqName.trim() || !reqPhone.trim() || !reqCheckIn) return
+    if (reqCheckOut < reqCheckIn) {
+      setReqError('Check-out date must be on or after check-in date.')
+      return
+    }
+    setReqSubmitting(true)
+    setReqError(null)
+    try {
+      const unit = availableUnits.find((u) => u.id === reqUnitId)
+      await createBookingRequestRecord({
+        propertyId: listing.propertyId,
+        guestName: reqName.trim(),
+        guestPhone: reqPhone.trim(),
+        guestEmail: reqEmail.trim() || undefined,
+        roomId: unit?.id,
+        roomNumber: unit?.number,
+        categoryName: reqCategory || undefined,
+        rateType: isHotelOrResort || isAirbnb ? 'nightly' : 'full_day',
+        checkIn: reqCheckIn,
+        checkOut: reqCheckOut > reqCheckIn ? reqCheckOut : addDaysISO(reqCheckIn, 1),
+        guestsCount: reqGuests,
+        notes: reqNotes.trim() || undefined,
+      })
+      setReqSuccess(true)
+    } catch (err) {
+      setReqError(err instanceof Error ? err.message : 'Failed to submit booking request.')
+    } finally {
+      setReqSubmitting(false)
+    }
+  }
+
   const handleWhatsAppBooking = (roomTypeLabel?: string) => {
     let phone = (listing.phone || '').replace(/[^0-9]/g, '')
     if (phone.startsWith('0')) {
@@ -289,13 +349,20 @@ export function PublicStayPage() {
             )}
             <button
               type="button"
+              onClick={() => openBookingRequest()}
+              className="rounded-lg bg-stone-900 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-stone-800 transition"
+            >
+              Request Booking
+            </button>
+            <button
+              type="button"
               onClick={() => handleWhatsAppBooking()}
               className="rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-800 transition flex items-center gap-1.5"
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
               </svg>
-              <span>Reserve via WhatsApp</span>
+              <span className="hidden sm:inline">WhatsApp</span>
             </button>
           </div>
         </div>
@@ -327,13 +394,13 @@ export function PublicStayPage() {
               <h1 className="mt-3 text-2xl sm:text-4xl font-extrabold tracking-tight text-stone-900">
                 {propName}
               </h1>
-              {listing.address && (
+              {branchLocation && (
                 <p className="mt-2 text-sm text-stone-600 flex items-center gap-1.5">
                   <svg className="w-4 h-4 text-stone-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
                     <path strokeLinecap="round" strokeLinejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
                   </svg>
-                  <span>{listing.address}</span>
+                  <span>{branchLocation}</span>
                 </p>
               )}
             </div>
@@ -583,30 +650,50 @@ export function PublicStayPage() {
                       return (
                         <div
                           key={unit.id}
-                          className="rounded-xl border border-stone-200 bg-stone-50/50 p-4 flex flex-col justify-between gap-3"
+                          className="rounded-xl border border-stone-200 bg-stone-50/50 overflow-hidden flex flex-col justify-between"
                         >
-                          <div>
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-bold text-sm text-stone-900">{unit.number}</span>
-                              <span className="text-xs text-stone-500">Up to {unit.capacity} guests</span>
+                          {unit.imageUrl && (
+                            <div className="h-36 w-full overflow-hidden border-b border-stone-200">
+                              <img
+                                src={unit.imageUrl}
+                                alt={unit.number}
+                                className="h-full w-full object-cover"
+                              />
                             </div>
-                            {unit.amenities?.length > 0 && (
-                              <p className="text-xs text-stone-500 mt-1 line-clamp-2">
-                                {unit.amenities.join(' · ')}
+                          )}
+                          <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                            <div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-sm text-stone-900">{unit.number}</span>
+                                <span className="text-xs text-stone-500">Up to {unit.capacity} guests</span>
+                              </div>
+                              {unit.amenities?.length > 0 && (
+                                <p className="text-xs text-stone-500 mt-1 line-clamp-2">
+                                  {unit.amenities.join(' · ')}
+                                </p>
+                              )}
+                              <p className="text-base font-extrabold text-emerald-800 mt-2">
+                                {formatMoney(unitRate)}
+                                <span className="text-xs font-medium text-stone-500"> / night</span>
                               </p>
-                            )}
-                            <p className="text-base font-extrabold text-emerald-800 mt-2">
-                              {formatMoney(unitRate)}
-                              <span className="text-xs font-medium text-stone-500"> / night</span>
-                            </p>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openBookingRequest(unit.number, unit.id)}
+                                className="rounded-lg bg-stone-900 py-2 text-xs font-semibold text-white hover:bg-stone-800 transition"
+                              >
+                                Request
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleWhatsAppBooking(unit.number)}
+                                className="rounded-lg border border-stone-300 bg-white py-2 text-xs font-semibold text-stone-800 hover:bg-stone-50 transition"
+                              >
+                                WhatsApp
+                              </button>
+                            </div>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => handleWhatsAppBooking(unit.number)}
-                            className="w-full rounded-lg bg-stone-900 py-2 text-xs font-semibold text-white hover:bg-stone-800 transition"
-                          >
-                            Inquire & Book
-                          </button>
                         </div>
                       )
                     })}
@@ -703,6 +790,14 @@ export function PublicStayPage() {
           )
         )}
 
+        {/* House Rules */}
+        {listing.houseRules && (
+          <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
+            <h2 className="text-base font-bold text-stone-900 mb-2">House Rules &amp; Policies</h2>
+            <p className="text-sm text-stone-600 whitespace-pre-line">{listing.houseRules}</p>
+          </section>
+        )}
+
         {/* Location & Contact Information */}
         <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
           <h2 className="text-lg font-bold text-stone-900 mb-4">Location & Front Desk Contact</h2>
@@ -710,7 +805,7 @@ export function PublicStayPage() {
             <div>
               <p className="text-xs text-stone-500 font-semibold uppercase">Address</p>
               <p className="font-medium text-stone-800 mt-0.5">
-                {listing.address || 'Contact front desk for directions'}
+                {branchLocation || 'Contact front desk for directions'}
               </p>
 
               {listing.latitude && listing.longitude ? (
@@ -743,9 +838,185 @@ export function PublicStayPage() {
         </section>
       </main>
 
-      <footer className="mt-12 border-t border-stone-200 bg-white py-6 text-center text-xs text-stone-500">
+      <footer className="mt-12 border-t border-stone-200 bg-white py-6 text-center text-xs text-stone-500 space-y-1.5">
         <p>© {new Date().getFullYear()} {propName}. Powered by Guestplace Hospitality.</p>
+        <p className="text-[11px]">
+          <Link to="/terms" className="hover:text-stone-800 hover:underline">
+            Terms of Service
+          </Link>
+          <span className="mx-2">·</span>
+          <Link to="/privacy" className="hover:text-stone-800 hover:underline">
+            Privacy Policy
+          </Link>
+        </p>
       </footer>
+
+      {/* Direct Booking Request Modal */}
+      {requestOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !reqSubmitting) setRequestOpen(false)
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-bold text-stone-900">Request a Reservation</h2>
+                <p className="text-xs text-stone-500">
+                  {propName}
+                  {reqCategory ? ` · ${reqCategory}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRequestOpen(false)}
+                className="rounded-lg p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+              >
+                ✕
+              </button>
+            </div>
+
+            {reqSuccess ? (
+              <div className="space-y-4 py-4 text-center">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 font-bold text-lg">
+                  ✓
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-stone-900">Request Received!</h3>
+                  <p className="mt-1 text-xs text-stone-600">
+                    Our front desk has received your reservation request for {reqCheckIn} →{' '}
+                    {reqCheckOut} and will confirm with you shortly on {reqPhone}.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRequestOpen(false)}
+                  className="w-full rounded-xl bg-stone-900 py-2.5 text-xs font-semibold text-white"
+                >
+                  Done
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleBookingRequestSubmit} className="space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="flex flex-col gap-1 text-xs">
+                    <span className="font-medium text-stone-700">Check-in *</span>
+                    <input
+                      type="date"
+                      required
+                      min={todayISO()}
+                      value={reqCheckIn}
+                      onChange={(e) => {
+                        setReqCheckIn(e.target.value)
+                        if (reqCheckOut <= e.target.value) {
+                          setReqCheckOut(addDaysISO(e.target.value, 1))
+                        }
+                      }}
+                      className="rounded-lg border border-stone-300 px-3 py-2 text-sm"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs">
+                    <span className="font-medium text-stone-700">Check-out *</span>
+                    <input
+                      type="date"
+                      required
+                      min={reqCheckIn}
+                      value={reqCheckOut}
+                      onChange={(e) => setReqCheckOut(e.target.value)}
+                      className="rounded-lg border border-stone-300 px-3 py-2 text-sm"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="flex flex-col gap-1 text-xs">
+                    <span className="font-medium text-stone-700">Guests</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={reqGuests}
+                      onChange={(e) => setReqGuests(Math.max(1, Number(e.target.value) || 1))}
+                      className="rounded-lg border border-stone-300 px-3 py-2 text-sm"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs">
+                    <span className="font-medium text-stone-700">Room / Category</span>
+                    <input
+                      type="text"
+                      value={reqCategory}
+                      onChange={(e) => setReqCategory(e.target.value)}
+                      placeholder="Any available"
+                      className="rounded-lg border border-stone-300 px-3 py-2 text-sm"
+                    />
+                  </label>
+                </div>
+
+                <label className="flex flex-col gap-1 text-xs">
+                  <span className="font-medium text-stone-700">Your Full Name *</span>
+                  <input
+                    type="text"
+                    required
+                    value={reqName}
+                    onChange={(e) => setReqName(e.target.value)}
+                    placeholder="e.g. Kwame Mensah"
+                    className="rounded-lg border border-stone-300 px-3 py-2 text-sm"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1 text-xs">
+                  <span className="font-medium text-stone-700">Phone / WhatsApp *</span>
+                  <input
+                    type="tel"
+                    required
+                    value={reqPhone}
+                    onChange={(e) => setReqPhone(e.target.value)}
+                    placeholder="e.g. 024 123 4567"
+                    className="rounded-lg border border-stone-300 px-3 py-2 text-sm"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1 text-xs">
+                  <span className="font-medium text-stone-700">Email (Optional)</span>
+                  <input
+                    type="email"
+                    value={reqEmail}
+                    onChange={(e) => setReqEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="rounded-lg border border-stone-300 px-3 py-2 text-sm"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1 text-xs">
+                  <span className="font-medium text-stone-700">Special Requests (Optional)</span>
+                  <textarea
+                    rows={2}
+                    value={reqNotes}
+                    onChange={(e) => setReqNotes(e.target.value)}
+                    placeholder="Arrival time, airport pickup, etc."
+                    className="rounded-lg border border-stone-300 px-3 py-2 text-sm"
+                  />
+                </label>
+
+                {reqError && (
+                  <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{reqError}</p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={reqSubmitting}
+                  className="w-full rounded-xl bg-emerald-700 py-2.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 transition"
+                >
+                  {reqSubmitting ? 'Sending Request…' : 'Send Reservation Request'}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

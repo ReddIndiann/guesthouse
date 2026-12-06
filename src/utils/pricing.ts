@@ -130,6 +130,144 @@ export function getRateBand(
   return roomHasAirConditioning(room) ? rates.ac : rates.nonAc
 }
 
+export interface BookingPriceBreakdown {
+  roomSubtotal: number
+  cleaningFee: number
+  discountAmount: number
+  taxAmount: number
+  serviceChargeAmount: number
+  total: number
+}
+
+function countWeekendNights(checkIn: string, nights: number): number {
+  const start = new Date(`${checkIn}T00:00:00`)
+  if (Number.isNaN(start.getTime())) return 0
+  let weekend = 0
+  for (let i = 0; i < nights; i += 1) {
+    const d = new Date(start)
+    d.setDate(start.getDate() + i)
+    const day = d.getDay() // 5 = Fri, 6 = Sat, 0 = Sun
+    if (day === 5 || day === 6 || day === 0) weekend += 1
+  }
+  return weekend
+}
+
+export function calculateBookingBreakdown(
+  rates: PropertyRates,
+  room: Pick<Room, 'hasAirConditioning' | 'amenities' | 'type' | 'nightlyPrice' | 'rateTier' | 'rateCategoryId'>,
+  rateType: BookingRateType,
+  options?: {
+    hours?: number
+    checkIn?: string
+    checkOut?: string
+    nights?: number
+    cleaningFee?: number
+    propertySettings?: PropertySettings
+  },
+): BookingPriceBreakdown {
+  const ps = options?.propertySettings
+  let roomSubtotal = 0
+  let cleaningFee = 0
+  let stayNights = 1
+
+  if (rateType === 'nightly') {
+    stayNights = options?.nights ?? (
+      options?.checkIn && options?.checkOut
+        ? Math.max(1, nightsBetween(options.checkIn, options.checkOut))
+        : 1
+    )
+    let nightly = room.nightlyPrice && room.nightlyPrice > 0 ? room.nightlyPrice : undefined
+    if (!nightly && ps?.propertyType === 'airbnb') {
+      const baseNightly = ps.airbnbRates?.nightlyRate ?? DEFAULT_AIRBNB_RATES.nightlyRate
+      const weekendRate = ps.airbnbRates?.weekendRate
+      if (weekendRate && weekendRate > 0 && options?.checkIn) {
+        const wkNights = countWeekendNights(options.checkIn, stayNights)
+        const weekdayNights = Math.max(0, stayNights - wkNights)
+        roomSubtotal = weekdayNights * baseNightly + wkNights * weekendRate
+      } else {
+        roomSubtotal = baseNightly * stayNights
+      }
+    } else {
+      if (!nightly && (ps?.propertyType === 'hotel' || ps?.propertyType === 'resort')) {
+        const hotelRates = { ...DEFAULT_HOTEL_RATES, ...ps.hotelRates }
+        const customTier = room.rateCategoryId
+          ? hotelRates.custom?.find((c) => c.id === room.rateCategoryId)
+          : undefined
+        if (customTier) {
+          nightly = customTier.nightlyRate
+        } else {
+          const tier = resolveHotelTier(room)
+          nightly =
+            tier === 'suite'
+              ? hotelRates.suiteNightly
+              : tier === 'deluxe'
+                ? hotelRates.deluxeNightly
+                : hotelRates.standardNightly
+        }
+      }
+      if (!nightly) {
+        nightly = getRateBand(rates, room).fullDay
+      }
+      roomSubtotal = nightly * stayNights
+    }
+
+    cleaningFee = options?.cleaningFee ?? (
+      ps?.propertyType === 'airbnb' ? (ps.airbnbRates?.cleaningFee ?? 0) : 0
+    )
+  } else {
+    const band = getRateBand(rates, room)
+    switch (rateType) {
+      case 'full_day': {
+        stayNights =
+          options?.checkIn && options?.checkOut
+            ? Math.max(1, nightsBetween(options.checkIn, options.checkOut))
+            : (options?.nights ?? 1)
+        const dailyRate = room.nightlyPrice && room.nightlyPrice > 0 ? room.nightlyPrice : band.fullDay
+        roomSubtotal = dailyRate * stayNights
+        break
+      }
+      case 'two_hours':
+        roomSubtotal = calculateHourlyPrice(band, 2)
+        break
+      case 'per_hour':
+        roomSubtotal = calculateHourlyPrice(band, options?.hours ?? 1)
+        break
+      default:
+        roomSubtotal = room.nightlyPrice && room.nightlyPrice > 0 ? room.nightlyPrice : band.fullDay
+    }
+  }
+
+  // Length-of-stay discount (monthly >= 28 nights, or weekly >= 7 nights)
+  let discountPct = 0
+  if ((rateType === 'nightly' || rateType === 'full_day') && ps) {
+    if (stayNights >= 28 && (ps.monthlyDiscountPercent ?? 0) > 0) {
+      discountPct = ps.monthlyDiscountPercent!
+    } else if (stayNights >= 7 && (ps.weeklyDiscountPercent ?? 0) > 0) {
+      discountPct = ps.weeklyDiscountPercent!
+    }
+  }
+  const discountAmount = discountPct > 0 ? Math.round((roomSubtotal * discountPct) / 100) : 0
+  const discountedRoom = Math.max(0, roomSubtotal - discountAmount)
+  const taxableBase = discountedRoom + (cleaningFee || 0)
+  const taxAmount =
+    ps?.taxRatePercent && ps.taxRatePercent > 0
+      ? Math.round((taxableBase * ps.taxRatePercent) / 100)
+      : 0
+  const serviceChargeAmount =
+    ps?.serviceChargePercent && ps.serviceChargePercent > 0
+      ? Math.round((taxableBase * ps.serviceChargePercent) / 100)
+      : 0
+
+  return {
+    roomSubtotal,
+    cleaningFee: cleaningFee || 0,
+    discountAmount,
+    taxAmount,
+    serviceChargeAmount,
+    total: taxableBase + taxAmount + serviceChargeAmount,
+  }
+}
+
 export function calculateBookingTotal(
   rates: PropertyRates,
   room: Pick<Room, 'hasAirConditioning' | 'amenities' | 'type' | 'nightlyPrice' | 'rateTier' | 'rateCategoryId'>,
@@ -143,63 +281,7 @@ export function calculateBookingTotal(
     propertySettings?: PropertySettings
   },
 ): number {
-  if (rateType === 'nightly') {
-    const nights = options?.nights ?? (
-      options?.checkIn && options?.checkOut
-        ? Math.max(1, nightsBetween(options.checkIn, options.checkOut))
-        : 1
-    )
-    let nightly = room.nightlyPrice && room.nightlyPrice > 0 ? room.nightlyPrice : undefined
-    if (!nightly && options?.propertySettings?.propertyType === 'airbnb') {
-      nightly = options.propertySettings.airbnbRates?.nightlyRate ?? DEFAULT_AIRBNB_RATES.nightlyRate
-    } else if (!nightly && (options?.propertySettings?.propertyType === 'hotel' || options?.propertySettings?.propertyType === 'resort')) {
-      const hotelRates = { ...DEFAULT_HOTEL_RATES, ...options.propertySettings.hotelRates }
-      const customTier = room.rateCategoryId
-        ? hotelRates.custom?.find((c) => c.id === room.rateCategoryId)
-        : undefined
-      if (customTier) {
-        nightly = customTier.nightlyRate
-      } else {
-        const tier = resolveHotelTier(room)
-        if (tier === 'suite') {
-          nightly = hotelRates.suiteNightly
-        } else if (tier === 'deluxe') {
-          nightly = hotelRates.deluxeNightly
-        } else {
-          nightly = hotelRates.standardNightly
-        }
-      }
-    }
-    if (!nightly) {
-      const band = getRateBand(rates, room)
-      nightly = band.fullDay
-    }
-    const cleaning = options?.cleaningFee ?? (
-      options?.propertySettings?.propertyType === 'airbnb'
-        ? (options.propertySettings.airbnbRates?.cleaningFee ?? 0)
-        : 0
-    )
-    return (nightly * nights) + (cleaning || 0)
-  }
-
-  const band = getRateBand(rates, room)
-
-  switch (rateType) {
-    case 'full_day': {
-      const nights =
-        options?.checkIn && options?.checkOut
-          ? Math.max(1, nightsBetween(options.checkIn, options.checkOut))
-          : (options?.nights ?? 1)
-      const dailyRate = room.nightlyPrice && room.nightlyPrice > 0 ? room.nightlyPrice : band.fullDay
-      return dailyRate * nights
-    }
-    case 'two_hours':
-      return calculateHourlyPrice(band, 2)
-    case 'per_hour':
-      return calculateHourlyPrice(band, options?.hours ?? 1)
-    default:
-      return room.nightlyPrice && room.nightlyPrice > 0 ? room.nightlyPrice : band.fullDay
-  }
+  return calculateBookingBreakdown(rates, room, rateType, options).total
 }
 
 export function formatRateSummary(

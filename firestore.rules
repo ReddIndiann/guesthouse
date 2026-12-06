@@ -257,6 +257,18 @@ service cloud.firestore {
       allow write: if canAccessProperty(propertyId) && (canWriteProperty() || isOrgAdminOfProperty(propertyId));
     }
 
+    match /properties/{propertyId}/bookingRequests/{requestId} {
+      allow read: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('bookings.view'));
+      allow create: if request.resource.data.keys().hasAll(['propertyId', 'guestName', 'guestPhone', 'checkIn', 'checkOut', 'rateType', 'status', 'createdAt'])
+        && request.resource.data.propertyId == propertyId
+        && request.resource.data.status == 'pending'
+        && request.resource.data.guestName is string
+        && request.resource.data.guestName.size() >= 1
+        && request.resource.data.guestPhone is string
+        && request.resource.data.guestPhone.size() >= 3;
+      allow update, delete: if canAccessProperty(propertyId) && (canWriteProperty() || isOrgAdminOfProperty(propertyId));
+    }
+
     match /properties/{propertyId}/communications/{document=**} {
       allow read: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('guests.view'));
       allow create: if canAccessProperty(propertyId) && (isSuperAdmin() || isOrgAdminOfProperty(propertyId) || hasPermission('bookings.create'));

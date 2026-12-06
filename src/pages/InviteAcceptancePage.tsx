@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { getPublicInvite, acceptOrganizationInvite } from '../lib/tenants'
 import type { PublicInvite } from '../types/tenant'
+import { formatBranchLocation } from '../utils/location'
 import { PropertyTypeIcon, getPropertyTypeLabel } from '../components/ui/PropertyTypeIcon'
 
 export function InviteAcceptancePage() {
@@ -184,9 +185,14 @@ export function InviteAcceptancePage() {
         {/* Property Summary Pill Box */}
         <div className="rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)] p-4 space-y-2">
           {invite.propertyName && (
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex items-center justify-between gap-2 text-xs">
               <span className="text-[var(--color-muted)]">Initial Branch</span>
-              <span className="font-medium text-[var(--color-ink)]">{invite.propertyName}</span>
+              <span className="font-medium text-[var(--color-ink)] text-right">
+                {invite.propertyName}
+                {formatBranchLocation({ region: invite.region, location: invite.location })
+                  ? ` (${formatBranchLocation({ region: invite.region, location: invite.location })})`
+                  : ''}
+              </span>
             </div>
           )}
 
@@ -198,9 +204,16 @@ export function InviteAcceptancePage() {
             </span>
           </div>
 
+          {invite.region && (
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[var(--color-muted)]">Region</span>
+              <span className="font-medium text-[var(--color-ink)]">{invite.region}</span>
+            </div>
+          )}
+
           {invite.location && (
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[var(--color-muted)]">Location</span>
+              <span className="text-[var(--color-muted)]">City / Location</span>
               <span className="font-medium text-[var(--color-ink)]">{invite.location}</span>
             </div>
           )}
@@ -310,6 +323,18 @@ export function InviteAcceptancePage() {
             </button>
           </div>
         </form>
+
+        <p className="text-center text-[11px] text-[var(--color-muted)]">
+          By activating your workspace, you agree to our{' '}
+          <Link to="/terms" className="text-[var(--color-accent)] hover:underline">
+            Terms of Service
+          </Link>{' '}
+          and{' '}
+          <Link to="/privacy" className="text-[var(--color-accent)] hover:underline">
+            Privacy Policy
+          </Link>
+          .
+        </p>
 
         <p className="text-center text-[11px] text-[var(--color-muted)]">
           Need assistance? Reach out to support at{' '}

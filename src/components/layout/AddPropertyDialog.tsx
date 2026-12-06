@@ -2,6 +2,7 @@ import { useState, useRef, type FormEvent, type ChangeEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useTenant } from '../../context/TenantContext'
 import { compressImageFile } from '../../utils/image'
+import { GHANA_REGIONS } from '../../utils/location'
 import { PRESET_COLOR_THEMES } from '../../utils/theme'
 import { PropertyTypeIcon } from '../ui/PropertyTypeIcon'
 
@@ -18,6 +19,7 @@ export function AddPropertyDialog({ open, onClose }: AddPropertyDialogProps) {
   const [propertyType, setPropertyType] = useState<'hotel' | 'guesthouse' | 'airbnb' | 'resort'>('guesthouse')
   const [code, setCode] = useState('')
   const [address, setAddress] = useState('')
+  const [region, setRegion] = useState('')
   const [phone, setPhone] = useState('')
   const [imageUrl, setImageUrl] = useState('')
   const [imageMode, setImageMode] = useState<'upload' | 'url'>('upload')
@@ -84,6 +86,7 @@ export function AddPropertyDialog({ open, onClose }: AddPropertyDialogProps) {
         propertyType,
         code: code.trim() || undefined,
         address: address.trim() || undefined,
+        region: region.trim() || undefined,
         phone: phone.trim() || undefined,
         imageUrl: imageUrl.trim() || undefined,
         latitude: typeof parsedLat === 'number' && !isNaN(parsedLat) ? parsedLat : undefined,
@@ -95,6 +98,7 @@ export function AddPropertyDialog({ open, onClose }: AddPropertyDialogProps) {
       setPropertyType('guesthouse')
       setCode('')
       setAddress('')
+      setRegion('')
       setPhone('')
       setImageUrl('')
       setLatitude('')
@@ -293,17 +297,38 @@ export function AddPropertyDialog({ open, onClose }: AddPropertyDialogProps) {
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)] mb-1">
-              Address / Location
-            </label>
-            <input
-              type="text"
-              placeholder="e.g. 123 Ocean Drive, East Legon"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              className="w-full rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)] px-3.5 py-2.5 text-sm text-[var(--color-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)] focus:bg-white transition"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)] mb-1">
+                Region
+              </label>
+              <input
+                type="text"
+                list="add-branch-regions"
+                placeholder="e.g. Greater Accra, Ashanti"
+                value={region}
+                onChange={(e) => setRegion(e.target.value)}
+                className="w-full rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)] px-3.5 py-2.5 text-sm text-[var(--color-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)] focus:bg-white transition"
+              />
+              <datalist id="add-branch-regions">
+                {GHANA_REGIONS.map((r) => (
+                  <option key={r} value={r} />
+                ))}
+              </datalist>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)] mb-1">
+                City / Street Address
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. East Legon, Accra"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                className="w-full rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)] px-3.5 py-2.5 text-sm text-[var(--color-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)] focus:bg-white transition"
+              />
+            </div>
           </div>
 
           {/* GPS Coordinates */}

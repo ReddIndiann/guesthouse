@@ -8,6 +8,9 @@ export interface PeriodAnalytics {
   occupancyPercent: number
   totalRevenue: number
   collectedRevenue: number
+  adr: number
+  revPar: number
+  occupiedNights: number
   bookingCount: number
   averageStayHours: number
   byRateType: Record<
@@ -23,7 +26,7 @@ function bookingStayHours(booking: Booking): number {
 }
 
 function bookingInPeriod(booking: Booking, startDate: string, endDate: string): boolean {
-  if (booking.status === 'cancelled') return false
+  if (booking.status === 'cancelled' || booking.status === 'no_show') return false
   return booking.checkIn <= endDate && booking.checkOut >= startDate
 }
 
@@ -69,9 +72,17 @@ export function buildPeriodAnalytics(
   const roomNightsCapacity = rooms.length * periodDays
   const occupiedNights = active.reduce((sum, b) => {
     const overlapStart = b.checkIn < startDate ? startDate : b.checkIn
-    const overlapEnd = b.checkOut > endDate ? endDate : b.checkOut
-    return sum + Math.max(0, nightsBetween(overlapStart, addDaysISO(overlapEnd, 1)))
+    const periodEndExclusive = addDaysISO(endDate, 1)
+    const rawEnd = b.checkOut > periodEndExclusive ? periodEndExclusive : b.checkOut
+    const nights =
+      b.checkIn === b.checkOut
+        ? 1 // Same-day short stay counts as 1 room-night
+        : Math.max(0, nightsBetween(overlapStart, rawEnd))
+    return sum + nights
   }, 0)
+
+  const adr = occupiedNights > 0 ? Math.round(totalRevenue / occupiedNights) : 0
+  const revPar = roomNightsCapacity > 0 ? Math.round(totalRevenue / roomNightsCapacity) : 0
 
   const topRooms = [...roomStats.entries()]
     .map(([roomId, stats]) => ({
@@ -87,9 +98,14 @@ export function buildPeriodAnalytics(
     startDate,
     endDate,
     occupancyPercent:
-      roomNightsCapacity > 0 ? Math.round((occupiedNights / roomNightsCapacity) * 100) : 0,
+      roomNightsCapacity > 0
+        ? Math.min(100, Math.round((occupiedNights / roomNightsCapacity) * 100))
+        : 0,
     totalRevenue,
     collectedRevenue,
+    adr,
+    revPar,
+    occupiedNights,
     bookingCount: active.length,
     averageStayHours: active.length > 0 ? Math.round(stayHoursSum / active.length) : 0,
     byRateType,

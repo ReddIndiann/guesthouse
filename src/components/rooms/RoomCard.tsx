@@ -20,6 +20,11 @@ export function RoomCard({ room, guestName, onClick }: RoomCardProps) {
       onClick={onClick}
       className="w-full min-h-[120px] rounded-2xl bg-white p-4 text-left shadow-[0_1px_2px_rgba(26,24,20,0.04)] transition-all active:scale-[0.98] sm:min-h-0 sm:p-5 sm:hover:shadow-[0_4px_12px_rgba(26,24,20,0.06)]"
     >
+      {room.imageUrl && (
+        <div className="-mx-4 -mt-4 mb-3 h-28 overflow-hidden rounded-t-2xl border-b border-[var(--color-line)] sm:-mx-5 sm:-mt-5">
+          <img src={room.imageUrl} alt={room.number} className="h-full w-full object-cover" />
+        </div>
+      )}
       <div className="flex items-start justify-between gap-2">
         <span className="text-2xl font-semibold tracking-tight text-[var(--color-ink)] sm:text-3xl">
           {room.number}
