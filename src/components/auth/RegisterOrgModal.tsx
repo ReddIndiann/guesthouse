@@ -8,6 +8,7 @@ interface RegisterOrgModalProps {
   open: boolean
   onClose: () => void
   onSuccess?: () => void
+  standalone?: boolean
 }
 
 type PropertyType = 'hotel' | 'guesthouse' | 'airbnb' | 'resort'
@@ -19,7 +20,7 @@ const PROPERTY_TYPES: { id: PropertyType; label: string; desc: string }[] = [
   { id: 'resort', label: 'Resort / Retreat', desc: 'Villas, leisure & grounds' },
 ]
 
-export function RegisterOrgModal({ open, onClose, onSuccess }: RegisterOrgModalProps) {
+export function RegisterOrgModal({ open, onClose, onSuccess, standalone = false }: RegisterOrgModalProps) {
   const [orgName, setOrgName] = useState('')
   const [ownerName, setOwnerName] = useState('')
   const [email, setEmail] = useState('')
@@ -119,8 +120,20 @@ export function RegisterOrgModal({ open, onClose, onSuccess }: RegisterOrgModalP
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="w-full max-w-xl rounded-2xl bg-white p-6 sm:p-7 shadow-2xl border border-[var(--color-line)] max-h-[94vh] overflow-y-auto">
+    <div
+      className={
+        standalone
+          ? 'mx-auto w-full max-w-2xl px-4 py-8 sm:py-12'
+          : 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150'
+      }
+    >
+      <div
+        className={
+          standalone
+            ? 'w-full rounded-2xl bg-white p-6 sm:p-8 shadow-sm border border-[var(--color-line)]'
+            : 'w-full max-w-xl rounded-2xl bg-white p-6 sm:p-7 shadow-2xl border border-[var(--color-line)] max-h-[94vh] overflow-y-auto'
+        }
+      >
         {submitted ? (
           <div className="text-center py-6 space-y-4">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 border border-emerald-200">

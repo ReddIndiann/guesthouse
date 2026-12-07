@@ -144,16 +144,15 @@ export function LoginPage() {
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setRegisterOpen(true)}
+          <Link
+            to="/register"
             className="w-full rounded-lg border border-[var(--color-line)] bg-white py-2.5 px-4 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-cream)] hover:border-[var(--color-accent)]/40 transition shadow-xs flex items-center justify-center gap-2"
           >
             <span>Get your property on Haven Canyon</span>
             <span className="text-[10px] rounded-full bg-[var(--color-accent)]/10 text-[var(--color-accent)] font-semibold px-2 py-0.5">
               Get Started
             </span>
-          </button>
+          </Link>
 
           <p className="pt-2 text-[11px] text-[var(--color-muted)]">
             <Link to="/terms" className="hover:text-[var(--color-ink)] hover:underline">

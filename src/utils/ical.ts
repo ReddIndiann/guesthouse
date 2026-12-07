@@ -27,7 +27,7 @@ export function generateRoomIcal(
     const dtEnd = formatIcalDate(b.checkOut >= b.checkIn ? b.checkOut : b.checkIn)
     return [
       'BEGIN:VEVENT',
-      `UID:${b.id}@guestplace.app`,
+      `UID:${b.id}@havencanyon.app`,
       `DTSTAMP:${stamp}`,
       `DTSTART;VALUE=DATE:${dtStart}`,
       `DTEND;VALUE=DATE:${dtEnd}`,
@@ -40,7 +40,7 @@ export function generateRoomIcal(
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Guestplace//Hospitality OS//EN',
+    'PRODID:-//Haven Canyon//Hospitality OS//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     `X-WR-CALNAME:${escapeIcalText(`${propertyName} - ${room.number}`)}`,
@@ -59,7 +59,7 @@ export function downloadRoomIcal(
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `guestplace-${room.number.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.ics`
+  a.download = `havencanyon-${room.number.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.ics`
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)

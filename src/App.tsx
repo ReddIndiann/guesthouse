@@ -1,15 +1,17 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { ProtectedRoute } from './components/auth/ProtectedRoute'
 import { PendingApprovalScreen } from './components/auth/PendingApprovalScreen'
 import { OrgStatusScreen } from './components/auth/OrgStatusScreen'
 import { LoadingScreen } from './components/ui/LoadingScreen'
 import { AppLayout } from './components/layout/AppLayout'
-import { AuthProvider } from './context/AuthContext'
+import { AuthProvider, useAuth } from './context/AuthContext'
+import { LandingPage } from './pages/LandingPage'
 import { TenantProvider, useTenant } from './context/TenantContext'
 import { RbacProvider, useRbac } from './context/RbacContext'
 import { GuestplaceProvider } from './context/GuestplaceContext'
 import { OperationsProvider } from './context/OperationsContext'
-import { AccessPage } from './pages/AccessPage'
+const AccessPage = lazy(() => import('./pages/AccessPage').then((m) => ({ default: m.AccessPage })))
 import { BookingsPage } from './pages/BookingsPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { GuestsPage } from './pages/GuestsPage'
@@ -18,13 +20,14 @@ import { MessagesPage } from './pages/MessagesPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { RoomsPage } from './pages/RoomsPage'
 import { HousekeepingPage } from './pages/HousekeepingPage'
-import { ReportsPage } from './pages/ReportsPage'
+const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })))
 import { FolioPage } from './pages/FolioPage'
 import { SuggestionPage } from './pages/SuggestionPage'
-import { PublicStayPage } from './pages/PublicStayPage'
+const PublicStayPage = lazy(() => import('./pages/PublicStayPage').then((m) => ({ default: m.PublicStayPage })))
 import { InviteAcceptancePage } from './pages/InviteAcceptancePage'
-import { TermsPage } from './pages/TermsPage'
-import { PrivacyPage } from './pages/PrivacyPage'
+const RegisterPage = lazy(() => import('./pages/RegisterPage').then((m) => ({ default: m.RegisterPage })))
+const TermsPage = lazy(() => import('./pages/TermsPage').then((m) => ({ default: m.TermsPage })))
+const PrivacyPage = lazy(() => import('./pages/PrivacyPage').then((m) => ({ default: m.PrivacyPage })))
 import { AdminGuard } from './pages/admin/AdminGuard'
 
 function AccessGuard() {
@@ -94,18 +97,38 @@ function AppShell() {
   )
 }
 
+function RootGate() {
+  const { user, profile, loading, profileError } = useAuth()
+  if (loading) return <LoadingScreen message="Loading…" />
+  if (!user || !profile || profileError) {
+    return <LandingPage />
+  }
+  return (
+    <TenantProvider>
+      <TenantStatusGate />
+    </TenantProvider>
+  )
+}
+
 function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <Routes>
+        <Suspense fallback={<LoadingScreen message="Loading…" />}>
+          <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
           <Route path="/invite/:token" element={<InviteAcceptancePage />} />
           <Route path="/folio/:token" element={<FolioPage />} />
           <Route path="/suggestions/:token" element={<SuggestionPage />} />
           <Route path="/stay/:identifier" element={<PublicStayPage />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/" element={<RootGate />}>
+            <Route element={<AppShell />}>
+              <Route index element={<DashboardPage />} />
+            </Route>
+          </Route>
           <Route element={<ProtectedRoute />}>
             <Route element={<TenantShell />}>
               <Route path="admin" element={<AdminGuard />} />
@@ -124,7 +147,8 @@ function App() {
           </Route>
           <Route path="users" element={<Navigate to="/access" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+          </Routes>
+        </Suspense>
       </BrowserRouter>
     </AuthProvider>
   )

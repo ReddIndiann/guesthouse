@@ -41,7 +41,7 @@ export function GuestsPage() {
               type="button"
               onClick={() =>
                 downloadCsv(
-                  'guestplace-guests.csv',
+                  'havencanyon-guests.csv',
                   ['Name', 'Phone', 'Email', 'ID Number', 'Stays'],
                   sorted.map((g) => [
                     g.name,

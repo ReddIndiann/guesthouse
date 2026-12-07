@@ -156,7 +156,7 @@ export function ReportsPage() {
               type="button"
               onClick={() => {
                 downloadCsv(
-                  `guestplace-revenue-${period}-${today}.csv`,
+                  `havencanyon-revenue-${period}-${today}.csv`,
                   ['Rate Type', 'Stays', 'Billed (GHS)', 'Collected (GHS)'],
                   rateTypes.map((type) => [
                     rateTypeReportLabel(type),

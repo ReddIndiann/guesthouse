@@ -64,6 +64,16 @@ export function BookingsPage() {
   const [convertingWaitlist, setConvertingWaitlist] = useState<WaitlistEntry | null>(null)
   const [convertingRequest, setConvertingRequest] = useState<BookingRequest | null>(null)
   const [calendarNewCell, setCalendarNewCell] = useState<{ roomId: string; date: string } | null>(null)
+  const [newBookingOpen, setNewBookingOpen] = useState(false)
+
+  const inHouseCount = useMemo(
+    () => bookings.filter((b) => b.status === 'checked_in').length,
+    [bookings],
+  )
+  const confirmedCount = useMemo(
+    () => bookings.filter((b) => b.status === 'confirmed').length,
+    [bookings],
+  )
 
   const pendingRequests = useMemo(
     () => bookingRequests.filter((r) => r.status === 'pending'),
@@ -142,7 +152,49 @@ export function BookingsPage() {
 
   return (
     <div>
-      <PageHeader title="Reservations" subtitle="Reservations, stays, and waitlist" />
+      <PageHeader title="Reservations" subtitle="Front desk stays, room tape chart, requests, and waitlist" />
+
+      {/* Quick Front-Desk Summary Strip */}
+      <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <button
+          type="button"
+          onClick={() => {
+            setView('list')
+            setStatusFilter('checked_in')
+          }}
+          className="rounded-xl border border-[var(--color-line)] bg-white p-3.5 text-left hover:border-emerald-300 transition"
+        >
+          <p className="text-[11px] font-medium text-[var(--color-muted)]">In House</p>
+          <p className="mt-1 text-xl font-semibold text-emerald-700">{inHouseCount}</p>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setView('list')
+            setStatusFilter('confirmed')
+          }}
+          className="rounded-xl border border-[var(--color-line)] bg-white p-3.5 text-left hover:border-sky-300 transition"
+        >
+          <p className="text-[11px] font-medium text-[var(--color-muted)]">Confirmed</p>
+          <p className="mt-1 text-xl font-semibold text-sky-700">{confirmedCount}</p>
+        </button>
+        <button
+          type="button"
+          onClick={() => setView('requests')}
+          className="rounded-xl border border-[var(--color-line)] bg-white p-3.5 text-left hover:border-amber-300 transition"
+        >
+          <p className="text-[11px] font-medium text-[var(--color-muted)]">Pending Requests</p>
+          <p className="mt-1 text-xl font-semibold text-amber-700">{pendingRequests.length}</p>
+        </button>
+        <button
+          type="button"
+          onClick={() => setView('waitlist')}
+          className="rounded-xl border border-[var(--color-line)] bg-white p-3.5 text-left hover:border-stone-400 transition"
+        >
+          <p className="text-[11px] font-medium text-[var(--color-muted)]">Waitlist</p>
+          <p className="mt-1 text-xl font-semibold text-[var(--color-ink)]">{activeWaitlist.length}</p>
+        </button>
+      </div>
 
       {matchingWaitlistOpenings.length > 0 && (
         <Panel className="mb-6 border-emerald-200 bg-emerald-50/80">
@@ -206,7 +258,8 @@ export function BookingsPage() {
         </Panel>
       )}
 
-      <div className="mb-6 flex flex-wrap gap-2">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
         {(['list', 'calendar', 'requests', 'waitlist'] as const).map((v) => (
           <button
             key={v}
@@ -253,6 +306,16 @@ export function BookingsPage() {
             )}
           </button>
         ))}
+        </div>
+        {can('bookings.create') && (
+          <button
+            type="button"
+            onClick={() => setNewBookingOpen(true)}
+            className="rounded-xl bg-[var(--color-accent)] px-4 py-2 text-sm font-medium text-white hover:opacity-90 transition shadow-xs"
+          >
+            + New Booking
+          </button>
+        )}
       </div>
 
       {view === 'calendar' ? (
@@ -644,8 +707,9 @@ export function BookingsPage() {
         onConfirmCheckout={handleConfirmCheckout}
       />
       <NewBookingDialog
-        open={!!convertingWaitlist || !!convertingRequest || !!calendarNewCell}
+        open={newBookingOpen || !!convertingWaitlist || !!convertingRequest || !!calendarNewCell}
         onClose={() => {
+          setNewBookingOpen(false)
           setConvertingWaitlist(null)
           setConvertingRequest(null)
           setCalendarNewCell(null)
