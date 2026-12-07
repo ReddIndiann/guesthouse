@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   motion,
   AnimatePresence,
+  useInView,
   type Variants,
 } from 'framer-motion'
 import { RegisterOrgModal } from '../components/auth/RegisterOrgModal'
@@ -166,6 +167,40 @@ const navVariants: Variants = {
     x: '100%',
     transition: { ease: 'easeInOut' },
   },
+}
+
+function CountUpValue({ value }: { value: string }) {
+  const ref = useRef<HTMLSpanElement | null>(null)
+  const inView = useInView(ref, { once: true, margin: '-40px' })
+  const match = value.match(/^(\d+(?:\.\d+)?)(.*)$/)
+  const [display, setDisplay] = useState(match ? `0${match[2]}` : value)
+
+  useEffect(() => {
+    if (!inView || !match) return
+    const target = parseFloat(match[1])
+    const suffix = match[2]
+    const decimals = match[1].includes('.') ? match[1].split('.')[1].length : 0
+    const duration = 2000
+    const start = performance.now()
+    let raf = 0
+
+    const tick = (now: number) => {
+      const progress = Math.min((now - start) / duration, 1)
+      const eased = 1 - Math.pow(1 - progress, 2)
+      const current = target * eased
+      setDisplay(`${decimals > 0 ? current.toFixed(decimals) : Math.round(current)}${suffix}`)
+      if (progress < 1) {
+        raf = requestAnimationFrame(tick)
+      } else {
+        setDisplay(value)
+      }
+    }
+
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [inView, value])
+
+  return <span ref={ref}>{display}</span>
 }
 
 export function LandingPage() {
@@ -436,7 +471,7 @@ export function LandingPage() {
                   whileHover={{ scale: 1.1 }}
                   className="block text-3xl sm:text-4xl font-bold text-[#1a1814] tracking-tight"
                 >
-                  {s.value}
+                  <CountUpValue value={s.value} />
                 </motion.span>
                 <p className="mt-1 text-xs text-[#8a8478] uppercase tracking-widest">{s.label}</p>
               </motion.div>
