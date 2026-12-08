@@ -23,6 +23,10 @@ export function GuestServicePage() {
     setSubmitting(true)
     setError(null)
     try {
+      const urgentKeywords = ['ac', 'air', 'water', 'leak', 'power', 'light', 'lock', 'door', 'wifi', 'plumb', 'broken', 'noise']
+      const textLower = `${title} ${notes}`.toLowerCase()
+      const isUrgent = urgentKeywords.some((kw) => textLower.includes(kw))
+
       await addDoc(collection(db, 'serviceRequests'), {
         propertyId,
         kind,
@@ -30,7 +34,7 @@ export function GuestServicePage() {
         guestName: guestName.trim() || 'Guest',
         title: title.trim(),
         notes: notes.trim(),
-        priority: kind === 'complaint' ? 'high' : 'medium',
+        priority: kind === 'complaint' ? (isUrgent ? 'high' : 'medium') : 'low',
         status: 'open',
         source: 'guest',
         createdAt: new Date().toISOString(),

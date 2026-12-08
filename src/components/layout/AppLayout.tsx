@@ -460,7 +460,7 @@ export function AppLayout() {
                         to="/housekeeping"
                         className="font-medium hover:underline"
                       >
-                        {cleaningPendingCount} {cleaningPendingCount === 1 ? 'room needs' : 'rooms need'} cleaning →
+                        {cleaningPendingCount} {cleaningPendingCount === 1 ? 'room needs' : 'rooms need'} cleaning
                       </NavLink>
                     )}
                     {bookingRequests.filter((r) => r.status === 'pending').length > 0 && can('bookings.view') && (
@@ -469,7 +469,7 @@ export function AppLayout() {
                         className="font-medium hover:underline"
                       >
                         {bookingRequests.filter((r) => r.status === 'pending').length} pending booking{' '}
-                        {bookingRequests.filter((r) => r.status === 'pending').length === 1 ? 'request' : 'requests'} →
+                        {bookingRequests.filter((r) => r.status === 'pending').length === 1 ? 'request' : 'requests'}
                       </NavLink>
                     )}
                     {matchingWaitlistOpenings.length > 0 && can('bookings.view') && (
@@ -478,7 +478,7 @@ export function AppLayout() {
                         className="font-medium hover:underline"
                       >
                         {matchingWaitlistOpenings.length} waitlist{' '}
-                        {matchingWaitlistOpenings.length === 1 ? 'opening' : 'openings'} available →
+                        {matchingWaitlistOpenings.length === 1 ? 'opening' : 'openings'} available
                       </NavLink>
                     )}
                   </div>

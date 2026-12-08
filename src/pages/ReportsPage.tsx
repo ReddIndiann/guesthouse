@@ -172,6 +172,25 @@ export function ReportsPage() {
             </button>
           </div>
 
+          <Panel className="mb-6 bg-[var(--color-cream)]/60">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]">
+              Owner Summary
+            </p>
+            <p className="mt-1 text-sm text-[var(--color-ink)]">
+              Occupancy is <strong>{analytics.occupancyPercent}%</strong> with{' '}
+              <strong>{formatMoney(analytics.totalRevenue)}</strong> gross revenue and{' '}
+              <strong>{formatMoney(netOperatingIncome)}</strong> net income ({analytics.bookingCount}{' '}
+              {analytics.bookingCount === 1 ? 'booking' : 'bookings'}).
+            </p>
+            <p className="mt-1.5 text-xs text-[var(--color-muted)]">
+              {analytics.occupancyPercent >= 80
+                ? 'Rate tip: Demand is high (80%+). Consider raising weekend or peak daily rates.'
+                : analytics.occupancyPercent < 35
+                  ? 'Rate tip: Occupancy is below 35%. Consider promoting short-stay hourly tiers or a mid-week discount.'
+                  : 'Rate tip: Occupancy is steady. Keep monitoring hourly vs. full-day mix.'}
+            </p>
+          </Panel>
+
           <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
             <Panel className="!p-4 text-center">
               <p className="text-xs text-[var(--color-muted)]">Occupancy</p>

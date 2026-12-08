@@ -267,7 +267,7 @@ export function RegisterOrgModal({ open, onClose, onSuccess, standalone = false 
                         ? 'e.g. Cantonments Luxury Suites'
                         : propertyType === 'hotel'
                           ? 'e.g. Royal Crown Hotel'
-                          : 'e.g. Palm Grove Guest House'
+                          : 'e.g. Emmafel Guesthouse'
                     }
                     value={orgName}
                     onChange={(e) => setOrgName(e.target.value)}
@@ -282,7 +282,7 @@ export function RegisterOrgModal({ open, onClose, onSuccess, standalone = false 
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Sarah Jenkins"
+                    placeholder="e.g. JamesTech Hotel"
                     value={ownerName}
                     onChange={(e) => setOwnerName(e.target.value)}
                     className="w-full rounded-lg border border-[var(--color-line)] bg-[var(--color-cream)] px-3 py-2 text-sm text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-accent)] focus:bg-white transition"
