@@ -1,3 +1,4 @@
+import QRCode from 'react-qr-code'
 import { useTenant } from '../../context/TenantContext'
 import type { Booking, Guest, PropertySettings, Room } from '../../types'
 import { formatMoney } from '../../utils/currency'
@@ -161,15 +162,14 @@ export function BookingReceipt({ settings, booking, guest, room }: BookingReceip
           <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-ink)]">
             Room Service &amp; Support
           </p>
-          <img
-            src={`https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=${encodeURIComponent(
-              `${window.location.origin}/guest-service/${currentPropertyId}?room=${encodeURIComponent(
+          <div className="mx-auto my-2 inline-block rounded-lg border border-[var(--color-line)] bg-white p-2">
+            <QRCode
+              value={`${window.location.origin}/guest-service/${currentPropertyId}?room=${encodeURIComponent(
                 room?.number || '',
-              )}&guest=${encodeURIComponent(guest?.name || '')}`,
-            )}`}
-            alt="Room Service QR Code"
-            className="mx-auto my-2 h-24 w-24 rounded-lg border border-[var(--color-line)] bg-white p-1"
-          />
+              )}&guest=${encodeURIComponent(guest?.name || '')}`}
+              size={96}
+            />
+          </div>
           <p className="text-[10px] text-[var(--color-muted)]">
             Scan during your active stay to request room service or report an issue
           </p>
