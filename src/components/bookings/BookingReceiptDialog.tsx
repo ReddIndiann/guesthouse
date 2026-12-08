@@ -11,8 +11,7 @@ import { useGuestplace } from '../../context/GuestplaceContext'
 import { useTenant } from '../../context/TenantContext'
 import type { Booking } from '../../types'
 import { BookingReceipt, printBookingReceipt } from './BookingReceipt'
-import { buildWhatsAppReceiptMessage, openWhatsAppReceipt } from '../../utils/receipt'
-import { formatBookingSchedule } from '../../utils/datetime'
+import { openWhatsAppReceipt } from '../../utils/receipt'
 
 interface BookingReceiptDialogProps {
   booking: Booking | null
@@ -32,36 +31,28 @@ export function BookingReceiptDialog({ booking, open, onClose }: BookingReceiptD
   const room = getRoom(booking.roomId)
 
   const handleWhatsApp = () => {
-    const balance = Math.max(0, booking.totalAmount - booking.amountPaid)
-    const scheduleStr = formatBookingSchedule(booking)
-    const msg = buildWhatsAppReceiptMessage({
-      propertyName: settings.name || 'Haven Canyon',
-      propertyPhone: settings.phone,
-      guestName: guest?.name || 'Valued Guest',
-      roomNumber: room?.number || '—',
-      schedule: scheduleStr,
-      totalAmount: booking.totalAmount,
-      amountPaid: booking.amountPaid,
-      balance,
-      paymentMethod: booking.paymentMethod,
-      paymentReference: booking.paymentReference,
-      wifiPassword: settings.wifiPassword,
-      doorCode: booking.doorCode || room?.doorCode || settings.defaultDoorCode,
-      checkInInstructions: settings.checkInInstructions,
-      propertyType: settings.propertyType,
-    })
-    const folioLink =
-      booking.folioToken && typeof window !== 'undefined'
-        ? `\n\nView / Save Receipt PDF:\n${window.location.origin}/folio/${booking.folioToken}`
-        : ''
+    const propName = settings.name || 'Haven Canyon'
+    const guestName = guest?.name || 'Valued Guest'
+    const roomLabel = room?.number ? `Room ${room.number}` : 'your room'
     const propId = currentPropertyId || (booking as { propertyId?: string }).propertyId
-    const serviceLink =
-      booking.status === 'checked_in' && propId && typeof window !== 'undefined'
-        ? `\n\nRoom Service & Support:\n${window.location.origin}/guest-service/${propId}?room=${encodeURIComponent(
-            room?.number || '',
-          )}&guest=${encodeURIComponent(guest?.name || '')}`
-        : ''
-    openWhatsAppReceipt(guest?.phone, `${msg}${folioLink}${serviceLink}`)
+
+    const lines = [
+      `Hello ${guestName}, thank you for staying at *${propName}* (${roomLabel}).`,
+    ]
+
+    if (booking.folioToken && typeof window !== 'undefined') {
+      lines.push(`\n*View / Save Receipt (PDF):*\n${window.location.origin}/folio/${booking.folioToken}`)
+    }
+
+    if (booking.status === 'checked_in' && propId && typeof window !== 'undefined') {
+      lines.push(
+        `\n*Room Service & Support:*\n${window.location.origin}/guest-service/${propId}?room=${encodeURIComponent(
+          room?.number || '',
+        )}&guest=${encodeURIComponent(guest?.name || '')}`,
+      )
+    }
+
+    openWhatsAppReceipt(guest?.phone, lines.join('\n'))
   }
 
   return (
