@@ -56,6 +56,8 @@ export function AppLayout() {
     settings,
     rooms,
     bookings,
+    bookingRequests,
+    matchingWaitlistOpenings,
     suggestions,
     checkoutFeedback,
     clearCheckoutFeedback,
@@ -447,21 +449,39 @@ export function AppLayout() {
             <div className="rounded-2xl bg-rose-50 p-6 text-sm text-rose-700">{error}</div>
           ) : (
             <>
-              {cleaningPendingCount > 0 && can('housekeeping.view') && effectiveFeatures.housekeeping && (
-                <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs sm:text-sm text-amber-950">
-                  <div className="flex items-center gap-2 font-medium">
-                    <span className="h-2.5 w-2.5 rounded-full bg-amber-500 animate-pulse shrink-0" />
-                    <span>
-                      {cleaningPendingCount}{' '}
-                      {cleaningPendingCount === 1 ? 'room needs' : 'rooms need'} cleaning
-                    </span>
+              {((cleaningPendingCount > 0 && can('housekeeping.view') && effectiveFeatures.housekeeping) ||
+                (bookingRequests.filter((r) => r.status === 'pending').length > 0 && can('bookings.view')) ||
+                (matchingWaitlistOpenings.length > 0 && can('bookings.view'))) && (
+                <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs sm:text-sm text-amber-950">
+                  <span className="h-2.5 w-2.5 rounded-full bg-amber-500 animate-pulse shrink-0" />
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    {cleaningPendingCount > 0 && can('housekeeping.view') && effectiveFeatures.housekeeping && (
+                      <NavLink
+                        to="/housekeeping"
+                        className="font-medium hover:underline"
+                      >
+                        {cleaningPendingCount} {cleaningPendingCount === 1 ? 'room needs' : 'rooms need'} cleaning →
+                      </NavLink>
+                    )}
+                    {bookingRequests.filter((r) => r.status === 'pending').length > 0 && can('bookings.view') && (
+                      <NavLink
+                        to="/bookings"
+                        className="font-medium hover:underline"
+                      >
+                        {bookingRequests.filter((r) => r.status === 'pending').length} pending booking{' '}
+                        {bookingRequests.filter((r) => r.status === 'pending').length === 1 ? 'request' : 'requests'} →
+                      </NavLink>
+                    )}
+                    {matchingWaitlistOpenings.length > 0 && can('bookings.view') && (
+                      <NavLink
+                        to="/bookings"
+                        className="font-medium hover:underline"
+                      >
+                        {matchingWaitlistOpenings.length} waitlist{' '}
+                        {matchingWaitlistOpenings.length === 1 ? 'opening' : 'openings'} available →
+                      </NavLink>
+                    )}
                   </div>
-                  <NavLink
-                    to="/housekeeping"
-                    className="font-semibold text-amber-900 underline underline-offset-2 hover:text-amber-700"
-                  >
-                    Open Housekeeping →
-                  </NavLink>
                 </div>
               )}
               <Outlet />
