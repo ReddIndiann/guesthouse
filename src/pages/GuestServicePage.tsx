@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { addDoc, collection } from 'firebase/firestore'
 import { db } from '../lib/firebase'
 
 export function GuestServicePage() {
   const { propertyId } = useParams<{ propertyId: string }>()
+  const [searchParams] = useSearchParams()
   const [kind, setKind] = useState<'room_service' | 'complaint'>('room_service')
-  const [roomNumber, setRoomNumber] = useState('')
-  const [guestName, setGuestName] = useState('')
+  const [roomNumber, setRoomNumber] = useState(searchParams.get('room') || '')
+  const [guestName, setGuestName] = useState(searchParams.get('guest') || '')
   const [title, setTitle] = useState('')
   const [notes, setNotes] = useState('')
   const [submitting, setSubmitting] = useState(false)

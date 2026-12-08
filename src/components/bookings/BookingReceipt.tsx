@@ -1,3 +1,4 @@
+import { useTenant } from '../../context/TenantContext'
 import type { Booking, Guest, PropertySettings, Room } from '../../types'
 import { formatMoney } from '../../utils/currency'
 import { formatBookingSchedule } from '../../utils/datetime'
@@ -22,6 +23,7 @@ export function formatPaymentMethodLabel(method?: string, provider?: string): st
 }
 
 export function BookingReceipt({ settings, booking, guest, room }: BookingReceiptProps) {
+  const { currentPropertyId } = useTenant()
   const balance = Math.max(0, booking.totalAmount - booking.amountPaid)
   const roomBase = booking.baseAmount ?? (booking.totalAmount - (booking.extraCharges ?? []).reduce((s, c) => s + c.amount, 0))
 
@@ -151,6 +153,26 @@ export function BookingReceipt({ settings, booking, guest, room }: BookingReceip
         <div className="mt-4 rounded-lg bg-[var(--color-cream)] p-2.5 text-center text-xs border border-[var(--color-line)]">
           <p className="text-[10px] uppercase tracking-wider text-[var(--color-muted)]">Wi-Fi Access</p>
           <p className="font-mono font-bold mt-0.5 text-sm">{settings.wifiPassword}</p>
+        </div>
+      )}
+
+      {booking.status === 'checked_in' && currentPropertyId && typeof window !== 'undefined' && (
+        <div className="mt-4 rounded-xl border border-[var(--color-line)] bg-[var(--color-cream)]/60 p-3 text-center">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-ink)]">
+            Room Service &amp; Support
+          </p>
+          <img
+            src={`https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=${encodeURIComponent(
+              `${window.location.origin}/guest-service/${currentPropertyId}?room=${encodeURIComponent(
+                room?.number || '',
+              )}&guest=${encodeURIComponent(guest?.name || '')}`,
+            )}`}
+            alt="Room Service QR Code"
+            className="mx-auto my-2 h-24 w-24 rounded-lg border border-[var(--color-line)] bg-white p-1"
+          />
+          <p className="text-[10px] text-[var(--color-muted)]">
+            Scan during your active stay to request room service or report an issue
+          </p>
         </div>
       )}
 
