@@ -8,6 +8,7 @@ import {
   useTheme,
 } from '@mui/material'
 import { useGuestplace } from '../../context/GuestplaceContext'
+import { useTenant } from '../../context/TenantContext'
 import type { Booking } from '../../types'
 import { BookingReceipt, printBookingReceipt } from './BookingReceipt'
 import { buildWhatsAppReceiptMessage, openWhatsAppReceipt } from '../../utils/receipt'
@@ -23,6 +24,7 @@ export function BookingReceiptDialog({ booking, open, onClose }: BookingReceiptD
   const theme = useTheme()
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'))
   const { settings, getGuest, getRoom } = useGuestplace()
+  const { currentPropertyId } = useTenant()
 
   if (!booking) return null
 
@@ -48,7 +50,17 @@ export function BookingReceiptDialog({ booking, open, onClose }: BookingReceiptD
       checkInInstructions: settings.checkInInstructions,
       propertyType: settings.propertyType,
     })
-    openWhatsAppReceipt(guest?.phone, msg)
+    const folioLink =
+      booking.folioToken && typeof window !== 'undefined'
+        ? `\n\nView / Save Receipt PDF:\n${window.location.origin}/folio/${booking.folioToken}`
+        : ''
+    const serviceLink =
+      booking.status === 'checked_in' && currentPropertyId && typeof window !== 'undefined'
+        ? `\n\nRoom Service & Support:\n${window.location.origin}/guest-service/${currentPropertyId}?room=${encodeURIComponent(
+            room?.number || '',
+          )}&guest=${encodeURIComponent(guest?.name || '')}`
+        : ''
+    openWhatsAppReceipt(guest?.phone, `${msg}${folioLink}${serviceLink}`)
   }
 
   return (
