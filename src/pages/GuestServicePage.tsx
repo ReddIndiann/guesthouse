@@ -6,9 +6,11 @@ import { db } from '../lib/firebase'
 export function GuestServicePage() {
   const { propertyId } = useParams<{ propertyId: string }>()
   const [searchParams] = useSearchParams()
+  const prefilledRoom = searchParams.get('room') || ''
+  const prefilledGuest = searchParams.get('guest') || ''
   const [kind, setKind] = useState<'room_service' | 'complaint'>('room_service')
-  const [roomNumber, setRoomNumber] = useState(searchParams.get('room') || '')
-  const [guestName, setGuestName] = useState(searchParams.get('guest') || '')
+  const [roomNumber, setRoomNumber] = useState(prefilledRoom)
+  const [guestName, setGuestName] = useState(prefilledGuest)
   const [title, setTitle] = useState('')
   const [notes, setNotes] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -116,20 +118,30 @@ export function GuestServicePage() {
                     <input
                       type="text"
                       required
+                      readOnly={Boolean(prefilledRoom)}
                       value={roomNumber}
                       onChange={(e) => setRoomNumber(e.target.value)}
                       placeholder="e.g. 104"
-                      className="rounded-lg border border-[var(--color-line)] bg-[var(--color-cream)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
+                      className={`rounded-lg border border-[var(--color-line)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)] ${
+                        prefilledRoom
+                          ? 'bg-stone-100 text-[var(--color-muted)] cursor-not-allowed'
+                          : 'bg-[var(--color-cream)]'
+                      }`}
                     />
                   </label>
                   <label className="flex flex-col gap-1 text-xs">
                     <span className="font-medium">Your Name</span>
                     <input
                       type="text"
+                      readOnly={Boolean(prefilledGuest)}
                       value={guestName}
                       onChange={(e) => setGuestName(e.target.value)}
                       placeholder="Optional"
-                      className="rounded-lg border border-[var(--color-line)] bg-[var(--color-cream)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
+                      className={`rounded-lg border border-[var(--color-line)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)] ${
+                        prefilledGuest
+                          ? 'bg-stone-100 text-[var(--color-muted)] cursor-not-allowed'
+                          : 'bg-[var(--color-cream)]'
+                      }`}
                     />
                   </label>
                 </div>

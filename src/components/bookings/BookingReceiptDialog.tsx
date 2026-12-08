@@ -54,9 +54,10 @@ export function BookingReceiptDialog({ booking, open, onClose }: BookingReceiptD
       booking.folioToken && typeof window !== 'undefined'
         ? `\n\nView / Save Receipt PDF:\n${window.location.origin}/folio/${booking.folioToken}`
         : ''
+    const propId = currentPropertyId || (booking as { propertyId?: string }).propertyId
     const serviceLink =
-      booking.status === 'checked_in' && currentPropertyId && typeof window !== 'undefined'
-        ? `\n\nRoom Service & Support:\n${window.location.origin}/guest-service/${currentPropertyId}?room=${encodeURIComponent(
+      booking.status === 'checked_in' && propId && typeof window !== 'undefined'
+        ? `\n\nRoom Service & Support:\n${window.location.origin}/guest-service/${propId}?room=${encodeURIComponent(
             room?.number || '',
           )}&guest=${encodeURIComponent(guest?.name || '')}`
         : ''
