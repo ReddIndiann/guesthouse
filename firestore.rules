@@ -371,6 +371,39 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── Guest Service Requests & Complaints ───────────────────────────
+    match /serviceRequests/{requestId} {
+      allow create: if request.resource.data.keys().hasAll(['propertyId', 'kind', 'title', 'status', 'createdAt'])
+        && request.resource.data.propertyId is string
+        && request.resource.data.kind in ['room_service', 'complaint']
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 1
+        && request.resource.data.title.size() <= 200
+        && request.resource.data.status == 'open';
+      allow read, update, delete: if hasStaffProfile()
+        && resource.data.propertyId is string
+        && canAccessProperty(resource.data.propertyId)
+        && (isSuperAdmin() || isOrgAdminOfProperty(resource.data.propertyId) || hasPermission('services.view'));
+    }
+
+    // ── Audit Logs (Immutable) ─────────────────────────────────────────
+    match /auditLogs/{logId} {
+      allow create: if hasStaffProfile()
+        && request.resource.data.propertyId is string
+        && canAccessProperty(request.resource.data.propertyId);
+      allow read: if hasStaffProfile()
+        && resource.data.propertyId is string
+        && canAccessProperty(resource.data.propertyId)
+        && (isSuperAdmin() || isOrgAdminOfProperty(resource.data.propertyId) || hasPermission('audit.view'));
+      allow update, delete: if false;
+    }
+
+    // ── Platform Config & Announcements ────────────────────────────────
+    match /platformConfig/{docId} {
+      allow read: if hasStaffProfile();
+      allow write: if isSuperAdmin();
+    }
+
     match /users/{userId}/{document=**} {
       allow read, write: if false;
     }

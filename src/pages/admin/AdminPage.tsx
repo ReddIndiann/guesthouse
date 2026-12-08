@@ -1,14 +1,17 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
+import { doc, getDoc, setDoc } from 'firebase/firestore'
+import { db } from '../../lib/firebase'
 import { useAuth } from '../../context/AuthContext'
 import { subscribeToAllOrganizations, approveOrganization } from '../../lib/tenants'
 import type { Organization, OrganizationStatus } from '../../types/tenant'
 import { AdminOverviewTab } from './AdminOverviewTab'
 import { AdminOrgsTab } from './AdminOrgsTab'
 import { AdminPropertiesTab } from './AdminPropertiesTab'
+import { AdminAuditTab } from './AdminAuditTab'
 import { AdminUsersTab } from './AdminUsersTab'
 
-type AdminTab = 'overview' | 'orgs' | 'properties' | 'users'
+type AdminTab = 'overview' | 'orgs' | 'properties' | 'users' | 'audit'
 
 export function AdminPage() {
   const { user, profile, signOut } = useAuth()
@@ -16,6 +19,35 @@ export function AdminPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<AdminTab>('overview')
+  const [announcementText, setAnnouncementText] = useState('')
+  const [announcementActive, setAnnouncementActive] = useState(false)
+  const [savingAnnouncement, setSavingAnnouncement] = useState(false)
+
+  useEffect(() => {
+    getDoc(doc(db, 'platformConfig', 'announcement'))
+      .then((snap) => {
+        if (snap.exists()) {
+          const data = snap.data()
+          setAnnouncementText(data.message || '')
+          setAnnouncementActive(Boolean(data.active))
+        }
+      })
+      .catch(() => {})
+  }, [])
+
+  const saveAnnouncement = async (active: boolean) => {
+    setSavingAnnouncement(true)
+    try {
+      await setDoc(doc(db, 'platformConfig', 'announcement'), {
+        message: announcementText.trim(),
+        active: active && Boolean(announcementText.trim()),
+        updatedAt: new Date().toISOString(),
+      })
+      setAnnouncementActive(active && Boolean(announcementText.trim()))
+    } finally {
+      setSavingAnnouncement(false)
+    }
+  }
   const [orgFilter, setOrgFilter] = useState<OrganizationStatus | 'all'>('all')
   const [processingId, setProcessingId] = useState<string | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -99,6 +131,15 @@ export function AdminPage() {
           <circle cx="9" cy="7" r="4" />
           <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
           <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+      ),
+    },
+    {
+      id: 'audit',
+      label: 'Audit logs',
+      icon: (active) => (
+        <svg className={`w-4 h-4 ${active ? 'text-[var(--color-accent)]' : 'text-[var(--color-muted)]'}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
         </svg>
       ),
     },
@@ -277,12 +318,60 @@ export function AdminPage() {
           ) : (
             <>
               {activeTab === 'overview' && (
-                <AdminOverviewTab
+                <div className="space-y-6">
+                  <div className="rounded-2xl border border-[var(--color-line)] bg-white p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <div>
+                        <h3 className="text-sm font-semibold text-[var(--color-ink)]">
+                          Platform Announcement
+                        </h3>
+                        <p className="text-xs text-[var(--color-muted)]">
+                          Broadcast a notice to all property workspaces.
+                        </p>
+                      </div>
+                      {announcementActive && (
+                        <span className="rounded-full bg-sky-50 border border-sky-200 px-2.5 py-0.5 text-[11px] font-medium text-sky-800">
+                          Live
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={announcementText}
+                        onChange={(e) => setAnnouncementText(e.target.value)}
+                        placeholder="e.g. Scheduled maintenance tonight at 11:00 PM UTC…"
+                        className="flex-1 rounded-lg border border-[var(--color-line)] bg-[var(--color-cream)] px-3 py-2 text-xs outline-none focus:border-[var(--color-accent)]"
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={savingAnnouncement || !announcementText.trim()}
+                          onClick={() => saveAnnouncement(true)}
+                          className="rounded-lg bg-[var(--color-accent)] px-4 py-2 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+                        >
+                          Publish
+                        </button>
+                        {announcementActive && (
+                          <button
+                            type="button"
+                            disabled={savingAnnouncement}
+                            onClick={() => saveAnnouncement(false)}
+                            className="rounded-lg border border-[var(--color-line)] px-3 py-2 text-xs font-medium text-[var(--color-muted)] hover:bg-[var(--color-cream)]"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <AdminOverviewTab
                   organizations={organizations}
                   onSelectTab={handleSelectTab}
                   onApprove={handleQuickApprove}
                   processingId={processingId}
                 />
+                </div>
               )}
 
               {activeTab === 'orgs' && (
@@ -296,6 +385,7 @@ export function AdminPage() {
               {activeTab === 'properties' && (
                 <AdminPropertiesTab organizations={organizations} />
               )}
+              {activeTab === 'audit' && <AdminAuditTab />}
 
               {activeTab === 'users' && (
                 <AdminUsersTab

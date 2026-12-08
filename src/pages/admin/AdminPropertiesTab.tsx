@@ -1,7 +1,14 @@
 import { useState, useEffect } from 'react'
-import { collection, getDocs } from 'firebase/firestore'
+import { useNavigate } from 'react-router-dom'
+import { collection, doc, getDocs, updateDoc } from 'firebase/firestore'
 import { db } from '../../lib/firebase'
-import type { Organization, PropertyItem } from '../../types/tenant'
+import { useTenant } from '../../context/TenantContext'
+import {
+  DEFAULT_PROPERTY_FEATURES,
+  type Organization,
+  type PropertyFeatures,
+  type PropertyItem,
+} from '../../types/tenant'
 import { formatBranchLocation } from '../../utils/location'
 
 interface AdminPropertiesTabProps {
@@ -9,6 +16,8 @@ interface AdminPropertiesTabProps {
 }
 
 export function AdminPropertiesTab({ organizations }: AdminPropertiesTabProps) {
+  const navigate = useNavigate()
+  const { setCurrentPropertyId } = useTenant()
   const [properties, setProperties] = useState<PropertyItem[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -33,6 +42,7 @@ export function AdminPropertiesTab({ organizations }: AdminPropertiesTabProps) {
             longitude: data.longitude ?? null,
             createdAt: data.createdAt || '',
             settings: data.settings,
+            features: data.features,
           }
         })
         setProperties(items)
@@ -158,7 +168,74 @@ export function AdminPropertiesTab({ organizations }: AdminPropertiesTabProps) {
                     )}
 
                     {prop.phone && <p className="text-[11px]">Phone: {prop.phone}</p>}
-                    <p className="text-[10px] text-gray-400 font-mono">ID: {prop.id}</p>
+
+                    {/* Branch-level Feature Overrides */}
+                    <div className="flex flex-wrap items-center gap-1 pt-1.5">
+                      {(
+                        [
+                          { key: 'housekeeping', label: 'Housekeeping' },
+                          { key: 'servicesAndComplaints', label: 'Services' },
+                          { key: 'publicStayPage', label: 'Public Stay' },
+                          { key: 'reports', label: 'Reports' },
+                          { key: 'hourlyRates', label: 'Hourly' },
+                          { key: 'waitlist', label: 'Waitlist' },
+                        ] as { key: keyof PropertyFeatures; label: string }[]
+                      ).map(({ key, label }) => {
+                        const enabled = prop.features?.[key] ?? DEFAULT_PROPERTY_FEATURES[key]
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={async () => {
+                              const nextFeatures: PropertyFeatures = {
+                                ...DEFAULT_PROPERTY_FEATURES,
+                                ...(prop.features ?? {}),
+                                [key]: !enabled,
+                              }
+                              setProperties((prev) =>
+                                prev.map((p) =>
+                                  p.id === prop.id ? { ...p, features: nextFeatures } : p,
+                                ),
+                              )
+                              await updateDoc(doc(db, 'properties', prop.id), {
+                                features: nextFeatures,
+                              })
+                            }}
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                              enabled
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                : 'border-stone-200 bg-stone-100 text-stone-500 line-through'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        )
+                      })}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-2">
+                      <p className="text-[10px] text-gray-400 font-mono truncate">ID: {prop.id}</p>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCurrentPropertyId(prop.id)
+                            navigate('/')
+                          }}
+                          className="rounded-md bg-[var(--color-ink)] px-2.5 py-1 text-[11px] font-medium text-white hover:opacity-90 transition"
+                        >
+                          Open Workspace
+                        </button>
+                        <a
+                          href={`/stay/${prop.id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded-md border border-[var(--color-line)] bg-[var(--color-cream)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-ink)] hover:border-[var(--color-accent)] transition"
+                        >
+                          Public Page ↗
+                        </a>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>

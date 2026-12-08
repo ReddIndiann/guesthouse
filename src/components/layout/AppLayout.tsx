@@ -1,4 +1,6 @@
 import { useMemo, useState, useEffect, type ReactNode } from 'react'
+import { doc, onSnapshot } from 'firebase/firestore'
+import { db } from '../../lib/firebase'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { NewBookingDialog } from '../bookings/NewBookingDialog'
 import { WalkInDialog } from '../bookings/WalkInDialog'
@@ -65,6 +67,25 @@ export function AppLayout() {
   const { activeShift, housekeepingTasks } = useOperations()
   const { currentPropertyId, isOrgAdmin, isSuperAdmin, effectiveFeatures } = useTenant()
   const { pathname } = useLocation()
+
+  const [announcement, setAnnouncement] = useState<{ message: string; active: boolean } | null>(null)
+  const [dismissedAnnouncement, setDismissedAnnouncement] = useState(false)
+
+  useEffect(() => {
+    return onSnapshot(
+      doc(db, 'platformConfig', 'announcement'),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data()
+          setAnnouncement({ message: data.message || '', active: Boolean(data.active) })
+          setDismissedAnnouncement(false)
+        } else {
+          setAnnouncement(null)
+        }
+      },
+      () => {},
+    )
+  }, [])
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -449,6 +470,18 @@ export function AppLayout() {
             <div className="rounded-2xl bg-rose-50 p-6 text-sm text-rose-700">{error}</div>
           ) : (
             <>
+              {announcement?.active && announcement.message && !dismissedAnnouncement && (
+                <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs sm:text-sm text-sky-950">
+                  <span>{announcement.message}</span>
+                  <button
+                    type="button"
+                    onClick={() => setDismissedAnnouncement(true)}
+                    className="shrink-0 text-xs font-medium text-sky-700 hover:underline"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
               {((cleaningPendingCount > 0 && can('housekeeping.view') && effectiveFeatures.housekeeping) ||
                 (bookingRequests.filter((r) => r.status === 'pending').length > 0 && can('bookings.view')) ||
                 (matchingWaitlistOpenings.length > 0 && can('bookings.view'))) && (
