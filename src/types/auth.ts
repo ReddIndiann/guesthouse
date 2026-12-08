@@ -14,6 +14,8 @@ export type Permission =
   | 'guests.view'
   | 'housekeeping.view'
   | 'housekeeping.manage'
+  | 'services.view'
+  | 'messages.view'
   | 'reports.view'
   | 'audit.view'
   | 'shifts.manage'
@@ -41,6 +43,8 @@ export const ALL_PERMISSIONS: Permission[] = [
   'guests.view',
   'housekeeping.view',
   'housekeeping.manage',
+  'services.view',
+  'messages.view',
   'reports.view',
   'audit.view',
   'shifts.manage',
@@ -101,6 +105,13 @@ export const PERMISSION_TAB_GROUPS: PermissionTabGroup[] = [
     permissions: [
       { key: 'housekeeping.view', label: 'View housekeeping' },
       { key: 'housekeeping.manage', label: 'Manage tasks & maintenance' },
+    ],
+  },
+  {
+    tab: 'Services & Messages',
+    permissions: [
+      { key: 'services.view', label: 'View Services & Complaints' },
+      { key: 'messages.view', label: 'View Messages & Feedback' },
     ],
   },
   {
