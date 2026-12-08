@@ -445,23 +445,61 @@ export function NewBookingDialog({
       </DialogTitle>
       <DialogContent className="flex flex-col gap-4 pt-4">
         {/* Step 1: Stay type & dates FIRST so availability is checked live */}
-        <FormControl fullWidth required size="small">
-          <InputLabel>Stay type</InputLabel>
-          <Select
-            label="Stay type"
-            value={rateType}
-            onChange={(e) => setRateType(e.target.value as BookingRateType)}
-          >
-            {(isNightlyModel
-              ? (['nightly', 'full_day'] as BookingRateType[])
-              : (['full_day', 'per_hour', 'two_hours'] as BookingRateType[])
-            ).map((type) => (
-              <MenuItem key={type} value={type}>
-                {RATE_TYPE_LABELS[type]}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
+        {isNightlyModel ? (
+          <FormControl fullWidth required size="small">
+            <InputLabel>Stay type</InputLabel>
+            <Select
+              label="Stay type"
+              value={rateType}
+              onChange={(e) => setRateType(e.target.value as BookingRateType)}
+            >
+              {(['nightly', 'full_day'] as BookingRateType[]).map((type) => (
+                <MenuItem key={type} value={type}>
+                  {RATE_TYPE_LABELS[type]}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        ) : (
+          <div className="space-y-1.5">
+            <span className="block text-xs font-medium text-[var(--color-muted)]">
+              Stay duration *
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setRateType('full_day')}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                  rateType === 'full_day'
+                    ? 'border-[var(--color-accent)] bg-[var(--color-accent)] text-white'
+                    : 'border-[var(--color-line)] bg-white text-[var(--color-ink)] hover:border-[var(--color-accent)]'
+                }`}
+              >
+                Full day / Overnight
+              </button>
+              {activeHourlyTiers.map((tier) => {
+                const selected = rateType === 'per_hour' && hours === tier.hours
+                return (
+                  <button
+                    key={tier.hours}
+                    type="button"
+                    onClick={() => {
+                      setRateType('per_hour')
+                      setHours(tier.hours)
+                    }}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                      selected
+                        ? 'border-[var(--color-accent)] bg-[var(--color-accent)] text-white'
+                        : 'border-[var(--color-line)] bg-white text-[var(--color-ink)] hover:border-[var(--color-accent)]'
+                    }`}
+                  >
+                    {tier.hours}h{tier.label ? ` (${tier.label})` : ''}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
 
         {rateType === 'per_hour' && (
           <div className="space-y-2">
@@ -777,9 +815,43 @@ export function NewBookingDialog({
               </div>
             )}
 
-            <div className="space-y-1.5 pt-2 border-t border-[var(--color-line)]">
-              <span className="text-xs font-medium text-[var(--color-muted)]">
-                Advance Deposit (Optional)
+            <div className="space-y-2 pt-2 border-t border-[var(--color-line)]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[var(--color-muted)]">
+                  Payment Timing
+                </span>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setAmountPaid(String(estimatedTotal ?? ''))}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                      estimatedTotal != null &&
+                      estimatedTotal > 0 &&
+                      Number(amountPaid) >= estimatedTotal
+                        ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                        : 'border-[var(--color-line)] bg-white text-[var(--color-muted)]'
+                    }`}
+                  >
+                    Pay Now (Full)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAmountPaid('')}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                      !amountPaid || Number(amountPaid) === 0
+                        ? 'border-[var(--color-ink)] bg-[var(--color-ink)] text-white'
+                        : 'border-[var(--color-line)] bg-white text-[var(--color-muted)]'
+                    }`}
+                  >
+                    Pay Later
+                  </button>
+                </div>
+              </div>
+              <p className="text-[11px] text-[var(--color-muted)]">
+                Payment timing depends on your property’s policy (upfront before check-in, partial deposit, or pay at check-out).
+              </p>
+              <span className="block text-xs font-medium text-[var(--color-muted)]">
+                Advance Deposit / Amount Paid Now (Optional)
               </span>
               <div className="flex items-center gap-2">
                 <span className="text-sm text-[var(--color-muted)]">₵</span>
