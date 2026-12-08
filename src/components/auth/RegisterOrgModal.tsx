@@ -1,8 +1,10 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react'
 import { registerOrganization } from '../../lib/tenants'
+import { trackEvent } from '../../lib/firebase'
 import { GHANA_REGIONS } from '../../utils/location'
 import { compressImageFile } from '../../utils/image'
 import { PropertyTypeIcon } from '../ui/PropertyTypeIcon'
+import { MapPicker } from '../ui/MapPicker'
 
 interface RegisterOrgModalProps {
   open: boolean
@@ -30,6 +32,7 @@ export function RegisterOrgModal({ open, onClose, onSuccess, standalone = false 
   const [latitude, setLatitude] = useState('')
   const [longitude, setLongitude] = useState('')
   const [locatingGps, setLocatingGps] = useState(false)
+  const [showMap, setShowMap] = useState(false)
   const [propertyType, setPropertyType] = useState<PropertyType>('guesthouse')
   const [unitsRange, setUnitsRange] = useState('6 - 15 rooms / units')
   const [estimatedProperties, setEstimatedProperties] = useState<number>(1)
@@ -111,6 +114,7 @@ export function RegisterOrgModal({ open, onClose, onSuccess, standalone = false 
       })
 
       setSubmitted(true)
+      trackEvent('org_registration_submitted', { propertyType })
       onSuccess?.()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to submit property details. Please try again.')
@@ -392,19 +396,38 @@ export function RegisterOrgModal({ open, onClose, onSuccess, standalone = false 
 
               {/* Optional GPS Coordinates */}
               <div className="rounded-xl border border-[var(--color-line)] p-3 bg-[var(--color-cream)]/50 space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="block text-xs font-medium text-[var(--color-muted)]">
                     GPS Coordinates (Optional — helps guests find you on Google Maps)
                   </label>
-                  <button
-                    type="button"
-                    onClick={handleDetectLocation}
-                    disabled={locatingGps}
-                    className="text-[11px] font-medium text-[var(--color-accent)] hover:underline disabled:opacity-50"
-                  >
-                    {locatingGps ? 'Detecting…' : 'Use my GPS'}
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowMap((v) => !v)}
+                      className="text-[11px] font-medium text-[var(--color-ink)] hover:underline"
+                    >
+                      {showMap ? 'Hide Map' : 'Pick on Map'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDetectLocation}
+                      disabled={locatingGps}
+                      className="text-[11px] font-medium text-[var(--color-accent)] hover:underline disabled:opacity-50"
+                    >
+                      {locatingGps ? 'Detecting…' : 'Use my GPS'}
+                    </button>
+                  </div>
                 </div>
+                {showMap && (
+                  <MapPicker
+                    latitude={latitude.trim() ? parseFloat(latitude) : undefined}
+                    longitude={longitude.trim() ? parseFloat(longitude) : undefined}
+                    onChange={(lat, lng) => {
+                      setLatitude(String(lat))
+                      setLongitude(String(lng))
+                    }}
+                  />
+                )}
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="number"

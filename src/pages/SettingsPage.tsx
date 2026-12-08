@@ -17,6 +17,8 @@ import type {
 import { DEFAULT_AIRBNB_RATES, DEFAULT_HOTEL_RATES } from '../types'
 import { SuggestionQRPanel } from '../components/settings/SuggestionQRPanel'
 import { ThemeSelector } from '../components/settings/ThemeSelector'
+import { addDoc, collection } from 'firebase/firestore'
+import { db } from '../lib/firebase'
 import { useAuth } from '../context/AuthContext'
 import { useTenant } from '../context/TenantContext'
 import { applySettingsToBranches, type BranchSyncSections } from '../lib/firestore'
@@ -310,9 +312,45 @@ function RateBandFields({
   )
 }
 
+function getRateTierWarnings(rates: PropertySettings['rates']): string[] {
+  if (!rates) return []
+  const warnings: string[] = []
+  for (const [category, cfg] of Object.entries(rates)) {
+    if (!cfg || typeof cfg !== 'object' || !('shortStayTiers' in cfg) || !Array.isArray(cfg.shortStayTiers)) {
+      continue
+    }
+    const tiers = [...cfg.shortStayTiers].sort((a, b) => a.hours - b.hours)
+    const seenHours = new Set<number>()
+    const seenPrices = new Map<number, number>()
+    for (let i = 0; i < tiers.length; i++) {
+      const t = tiers[i]
+      if (seenHours.has(t.hours)) {
+        warnings.push(`${category}: duplicate ${t.hours}h tier`)
+      }
+      seenHours.add(t.hours)
+
+      if (t.price <= 0) {
+        warnings.push(`${category}: ${t.hours}h tier has ₵0 price`)
+      } else if (seenPrices.has(t.price)) {
+        warnings.push(`${category}: ${seenPrices.get(t.price)}h and ${t.hours}h share the same price (₵${t.price})`)
+      } else {
+        seenPrices.set(t.price, t.hours)
+      }
+
+      if (i > 0 && t.hours > tiers[i - 1].hours && t.price < tiers[i - 1].price) {
+        warnings.push(`${category}: ${t.hours}h (₵${t.price}) is cheaper than ${tiers[i - 1].hours}h (₵${tiers[i - 1].price})`)
+      }
+      if ('daily' in cfg && typeof cfg.daily === 'number' && cfg.daily > 0 && t.price > cfg.daily) {
+        warnings.push(`${category}: ${t.hours}h (₵${t.price}) is pricier than Full day (₵${cfg.daily})`)
+      }
+    }
+  }
+  return warnings
+}
+
 export function SettingsPage() {
   const { can } = useRbac()
-  const { profile } = useAuth()
+  const { user, profile } = useAuth()
   const { currentProperty, currentPropertyId, properties, organization, isOrgAdmin, isSuperAdmin } = useTenant()
   const { settings, updateSettings } = useGuestplace()
   const canEdit = can('rooms.update') || isSuperAdmin || isOrgAdmin
@@ -371,6 +409,15 @@ export function SettingsPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!canEdit) return
+
+    const rateWarnings = getRateTierWarnings(form.rates)
+    if (rateWarnings.length > 0) {
+      const ok = window.confirm(
+        `Please review these rate warnings:\n\n• ${rateWarnings.join('\n• ')}\n\nDo you still want to save these rates?`,
+      )
+      if (!ok) return
+    }
+
     setSaving(true)
     setError(null)
     setSavedMessage(null)
@@ -383,6 +430,18 @@ export function SettingsPage() {
 
     try {
       await updateSettings(nextSettings)
+
+      if (currentPropertyId) {
+        addDoc(collection(db, 'auditLogs'), {
+          propertyId: currentPropertyId,
+          action: 'rates_and_settings_updated',
+          actorUid: user?.uid || null,
+          actorName: profile?.displayName || user?.email || 'Staff',
+          actorEmail: user?.email || null,
+          warnings: rateWarnings,
+          createdAt: new Date().toISOString(),
+        }).catch(() => {})
+      }
 
       if (
         canSyncToOtherBranches &&

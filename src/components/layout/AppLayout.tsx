@@ -61,7 +61,7 @@ export function AppLayout() {
     clearCheckoutFeedback,
   } = useGuestplace()
   const { activeShift, housekeepingTasks } = useOperations()
-  const { currentPropertyId, isOrgAdmin, isSuperAdmin } = useTenant()
+  const { currentPropertyId, isOrgAdmin, isSuperAdmin, effectiveFeatures } = useTenant()
   const { pathname } = useLocation()
 
   useEffect(() => {
@@ -150,12 +150,22 @@ export function AppLayout() {
           {
             to: '/housekeeping',
             label: 'Housekeeping',
-            visible: can('housekeeping.view'),
+            visible: can('housekeeping.view') && effectiveFeatures.housekeeping,
             badge: cleaningPendingCount,
             badgeTone: 'amber',
             icon: (
               <svg {...navIconProps}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v3m0 12v3M5.64 5.64l2.12 2.12m8.48 8.48l2.12 2.12M3 12h3m12 0h3M5.64 18.36l2.12-2.12m8.48-8.48l2.12-2.12" />
+              </svg>
+            ),
+          },
+          {
+            to: '/services',
+            label: 'Services & Complaints',
+            visible: (can('housekeeping.view') || can('bookings.view')) && effectiveFeatures.servicesAndComplaints,
+            icon: (
+              <svg {...navIconProps}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M18.364 5.636l-3.536 3.536m0 5.656l3.536 3.536M9.172 9.172L5.636 5.636m3.536 9.192l-3.536 3.536M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
             ),
           },
@@ -174,7 +184,7 @@ export function AppLayout() {
           {
             to: '/reports',
             label: 'Cash & Reports',
-            visible: can('reports.view'),
+            visible: can('reports.view') && effectiveFeatures.reports,
             icon: (
               <svg {...navIconProps}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
@@ -269,7 +279,7 @@ export function AppLayout() {
           )}
         </div>
 
-        <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-4" aria-label="Main navigation">
+        <nav className="flex flex-1 flex-col gap-3.5 overflow-y-auto px-3 py-3" aria-label="Main navigation">
           {navGroups.map((group) => (
             <div key={group.title} className="space-y-1">
               <p className="px-3 text-[10px] font-semibold uppercase tracking-wider text-[var(--color-muted)]/80">
@@ -304,7 +314,7 @@ export function AppLayout() {
           ))}
         </nav>
 
-        <div className="space-y-2 border-t border-[var(--color-line)] p-4">
+        <div className="space-y-2 border-t border-[var(--color-line)] p-3">
           {can('bookings.create') && (
             <div className="grid grid-cols-2 gap-1.5">
               <button

@@ -26,6 +26,8 @@ import { SuggestionPage } from './pages/SuggestionPage'
 const PublicStayPage = lazy(() => import('./pages/PublicStayPage').then((m) => ({ default: m.PublicStayPage })))
 import { InviteAcceptancePage } from './pages/InviteAcceptancePage'
 const RegisterPage = lazy(() => import('./pages/RegisterPage').then((m) => ({ default: m.RegisterPage })))
+const ServiceRequestsPage = lazy(() => import('./pages/ServiceRequestsPage').then((m) => ({ default: m.ServiceRequestsPage })))
+const GuestServicePage = lazy(() => import('./pages/GuestServicePage').then((m) => ({ default: m.GuestServicePage })))
 const TermsPage = lazy(() => import('./pages/TermsPage').then((m) => ({ default: m.TermsPage })))
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage').then((m) => ({ default: m.PrivacyPage })))
 import { AdminGuard } from './pages/admin/AdminGuard'
@@ -122,6 +124,7 @@ function App() {
           <Route path="/folio/:token" element={<FolioPage />} />
           <Route path="/suggestions/:token" element={<SuggestionPage />} />
           <Route path="/stay/:identifier" element={<PublicStayPage />} />
+          <Route path="/guest-service/:propertyId" element={<GuestServicePage />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/" element={<RootGate />}>
@@ -140,6 +143,7 @@ function App() {
                 <Route path="messages" element={<MessagesPage />} />
                 <Route path="settings" element={<SettingsPage />} />
                 <Route path="housekeeping" element={<HousekeepingPage />} />
+                <Route path="services" element={<ServiceRequestsPage />} />
                 <Route path="reports" element={<ReportsGuard />} />
                 <Route path="access" element={<AccessGuard />} />
               </Route>

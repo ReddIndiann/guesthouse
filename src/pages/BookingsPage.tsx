@@ -377,7 +377,11 @@ export function BookingsPage() {
                     {can('bookings.cancel') && (
                       <button
                         type="button"
-                        onClick={() => declineBookingRequest(req.id)}
+                        onClick={() => {
+                          if (window.confirm(`Decline booking request from ${req.guestName}?`)) {
+                            declineBookingRequest(req.id)
+                          }
+                        }}
                         className="rounded-lg border border-[var(--color-line)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--color-muted)] hover:text-rose-700 hover:border-rose-200 transition"
                       >
                         Decline
@@ -467,7 +471,11 @@ export function BookingsPage() {
                       {(can('bookings.cancel') || can('bookings.create')) && (
                         <button
                           type="button"
-                          onClick={() => removeWaitlistEntry(entry.id)}
+                          onClick={() => {
+                            if (window.confirm(`Remove ${entry.guestName} from the waitlist?`)) {
+                              removeWaitlistEntry(entry.id)
+                            }
+                          }}
                           className="rounded-lg border border-[var(--color-line)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--color-muted)] hover:text-rose-700 hover:border-rose-200 transition"
                         >
                           Remove
@@ -654,14 +662,22 @@ export function BookingsPage() {
                             <>
                               <button
                                 type="button"
-                                onClick={() => markBookingNoShow(booking.id)}
+                                onClick={() => {
+                                  if (window.confirm('Mark this booking as a No-Show?')) {
+                                    markBookingNoShow(booking.id)
+                                  }
+                                }}
                                 className="w-full rounded-lg px-3 py-2.5 text-sm text-rose-700 hover:bg-rose-50 active:scale-[0.98] sm:w-auto sm:py-1.5"
                               >
                                 No-show
                               </button>
                               <button
                                 type="button"
-                                onClick={() => cancelBooking(booking.id)}
+                                onClick={() => {
+                                  if (window.confirm('Cancel this booking? This cannot be undone.')) {
+                                    cancelBooking(booking.id)
+                                  }
+                                }}
                                 className="w-full rounded-lg px-4 py-2.5 text-sm text-[var(--color-muted)] active:scale-[0.98] sm:w-auto sm:py-1.5"
                               >
                                 Cancel

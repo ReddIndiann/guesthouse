@@ -1,5 +1,6 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app'
-import { getAnalytics, isSupported, type Analytics } from 'firebase/analytics'
+import { getAnalytics, isSupported, logEvent, type Analytics } from 'firebase/analytics'
+import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check'
 import { getAuth, type Auth } from 'firebase/auth'
 import { getFirestore, type Firestore } from 'firebase/firestore'
 
@@ -18,6 +19,14 @@ export const app: FirebaseApp = initializeApp(firebaseConfig)
 export const auth: Auth = getAuth(app)
 export const db: Firestore = getFirestore(app)
 
+const recaptchaSiteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY as string | undefined
+if (typeof window !== 'undefined' && recaptchaSiteKey) {
+  initializeAppCheck(app, {
+    provider: new ReCaptchaV3Provider(recaptchaSiteKey),
+    isTokenAutoRefreshEnabled: true,
+  })
+}
+
 let analyticsInstance: Analytics | null = null
 
 export async function initAnalytics(): Promise<Analytics | null> {
@@ -29,4 +38,14 @@ export async function initAnalytics(): Promise<Analytics | null> {
 
   analyticsInstance = getAnalytics(app)
   return analyticsInstance
+}
+
+export function trackEvent(name: string, params?: Record<string, string | number | boolean>) {
+  initAnalytics()
+    .then((instance) => {
+      if (instance) {
+        logEvent(instance, name, params)
+      }
+    })
+    .catch(() => {})
 }

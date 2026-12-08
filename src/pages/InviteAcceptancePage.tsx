@@ -156,16 +156,13 @@ export function InviteAcceptancePage() {
   return (
     <div className="min-h-screen bg-[var(--color-cream)] py-12 px-4 sm:px-6 flex flex-col items-center justify-center">
       {/* Brand Header */}
-      <div className="mb-6 text-center space-y-1">
-        <div className="inline-flex items-center gap-2">
-          <div className="h-7 w-7 rounded-lg bg-[var(--color-ink)] flex items-center justify-center text-white font-bold text-sm">
-            G
-          </div>
-          <span className="font-semibold text-lg tracking-tight text-[var(--color-ink)]">
-            Haven Canyon
-          </span>
-        </div>
-        <p className="text-xs text-[var(--color-muted)]">Hospitality Operating System</p>
+      <div className="mb-6 text-center space-y-2">
+        <img
+          src="/haven-canyon-logo.webp"
+          alt="Haven Canyon"
+          className="mx-auto h-20 w-auto object-contain"
+        />
+        <p className="text-xs text-[var(--color-muted)]">One Platform. Every Stay.</p>
       </div>
 
       <div className="w-full max-w-lg rounded-2xl border border-[var(--color-line)] bg-white p-6 sm:p-8 shadow-sm space-y-6">

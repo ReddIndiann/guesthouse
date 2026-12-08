@@ -85,6 +85,24 @@ export type OrganizationStatus = 'pending_approval' | 'active' | 'suspended' | '
 
 export type OrganizationPlan = 'starter' | 'growth' | 'enterprise'
 
+export interface PropertyFeatures {
+  housekeeping?: boolean
+  servicesAndComplaints?: boolean
+  publicStayPage?: boolean
+  reports?: boolean
+  hourlyRates?: boolean
+  waitlist?: boolean
+}
+
+export const DEFAULT_PROPERTY_FEATURES: Required<PropertyFeatures> = {
+  housekeeping: true,
+  servicesAndComplaints: true,
+  publicStayPage: true,
+  reports: true,
+  hourlyRates: true,
+  waitlist: true,
+}
+
 export interface Organization {
   id: string
   name: string
@@ -113,6 +131,7 @@ export interface Organization {
   primaryPropertyId?: string
   inviteToken?: string | null
   inviteAcceptedAt?: string | null
+  features?: PropertyFeatures
 }
 
 export interface PropertyItem {
@@ -129,6 +148,7 @@ export interface PropertyItem {
   imageUrl?: string
   latitude?: number | null
   longitude?: number | null
+  features?: PropertyFeatures
 }
 
 export interface RegisterOrgInput {

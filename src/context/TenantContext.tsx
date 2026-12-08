@@ -14,7 +14,13 @@ import {
   subscribeToOrganization,
   subscribeToPropertiesByIds,
 } from '../lib/tenants'
-import type { CreatePropertyInput, Organization, PropertyItem } from '../types/tenant'
+import {
+  DEFAULT_PROPERTY_FEATURES,
+  type CreatePropertyInput,
+  type Organization,
+  type PropertyFeatures,
+  type PropertyItem,
+} from '../types/tenant'
 
 interface TenantContextValue {
   organization: Organization | null
@@ -30,6 +36,7 @@ interface TenantContextValue {
   isPendingApproval: boolean
   isSuspended: boolean
   isRejected: boolean
+  effectiveFeatures: Required<PropertyFeatures>
 }
 
 const TenantContext = createContext<TenantContextValue | null>(null)
@@ -198,6 +205,15 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     ],
   )
 
+  const effectiveFeatures = useMemo<Required<PropertyFeatures>>(
+    () => ({
+      ...DEFAULT_PROPERTY_FEATURES,
+      ...(organization?.features ?? {}),
+      ...(currentProperty?.features ?? {}),
+    }),
+    [organization?.features, currentProperty?.features],
+  )
+
   const value = useMemo(
     () => ({
       organization,
@@ -208,6 +224,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       addProperty,
       loading,
       orgLoading,
+      effectiveFeatures,
       isSuperAdmin,
       isOrgAdmin,
       isPendingApproval,
@@ -223,6 +240,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       addProperty,
       loading,
       orgLoading,
+      effectiveFeatures,
       isSuperAdmin,
       isOrgAdmin,
       isPendingApproval,

@@ -1,5 +1,13 @@
 import { useState, useMemo } from 'react'
-import type { Organization, OrganizationPlan, OrganizationStatus } from '../../types/tenant'
+import { doc, updateDoc } from 'firebase/firestore'
+import { db } from '../../lib/firebase'
+import {
+  DEFAULT_PROPERTY_FEATURES,
+  type Organization,
+  type OrganizationPlan,
+  type OrganizationStatus,
+  type PropertyFeatures,
+} from '../../types/tenant'
 import {
   activateOrganization,
   approveOrganization,
@@ -465,6 +473,47 @@ export function AdminOrgsTab({ organizations, adminUid, initialFilter = 'all' }:
                         <span>
                           Applied: {new Date(org.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}
                         </span>
+                      </div>
+
+                      {/* Organization-level Feature Toggles */}
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        <span className="text-[11px] font-medium text-[var(--color-muted)] mr-1">Features:</span>
+                        {(
+                          [
+                            { key: 'housekeeping', label: 'Housekeeping' },
+                            { key: 'servicesAndComplaints', label: 'Services & Complaints' },
+                            { key: 'publicStayPage', label: 'Public Stay' },
+                            { key: 'reports', label: 'Reports' },
+                            { key: 'hourlyRates', label: 'Hourly Rates' },
+                            { key: 'waitlist', label: 'Waitlist' },
+                          ] as { key: keyof PropertyFeatures; label: string }[]
+                        ).map(({ key, label }) => {
+                          const enabled = org.features?.[key] ?? DEFAULT_PROPERTY_FEATURES[key]
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={async () => {
+                                const nextFeatures: PropertyFeatures = {
+                                  ...DEFAULT_PROPERTY_FEATURES,
+                                  ...(org.features ?? {}),
+                                  [key]: !enabled,
+                                }
+                                await updateDoc(doc(db, 'organizations', org.id), {
+                                  features: nextFeatures,
+                                })
+                              }}
+                              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                                enabled
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                                  : 'border-stone-200 bg-stone-100 text-stone-500 line-through hover:bg-stone-200'
+                              }`}
+                              title={`Click to ${enabled ? 'disable' : 'enable'} ${label}`}
+                            >
+                              {label}
+                            </button>
+                          )
+                        })}
                       </div>
 
                       {/* 1-Click Communications Toolbar */}

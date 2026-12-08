@@ -6,7 +6,6 @@ import {
   useInView,
   type Variants,
 } from 'framer-motion'
-import { RegisterOrgModal } from '../components/auth/RegisterOrgModal'
 
 /* ------------------------------------------------------------------ */
 /*  Design notes:                                                     */
@@ -204,7 +203,6 @@ function CountUpValue({ value }: { value: string }) {
 }
 
 export function LandingPage() {
-  const [registerOpen, setRegisterOpen] = useState(false)
   const [subEmail, setSubEmail] = useState('')
   const [subDone, setSubDone] = useState(false)
   const [openFaq, setOpenFaq] = useState<number | null>(null)
@@ -257,13 +255,12 @@ export function LandingPage() {
               </a>
             ))}
           </nav>
-          <button
-            type="button"
-            onClick={() => setRegisterOpen(true)}
+          <Link
+            to="/register"
             className="hidden sm:inline-flex items-center justify-center rounded-xl bg-[#3d6b4f] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#355e46] transition shadow-md shadow-[#3d6b4f]/20"
           >
             Get Started
-          </button>
+          </Link>
           {/* Mobile menu toggle */}
           <button
             type="button"
@@ -335,15 +332,12 @@ export function LandingPage() {
                 transition={{ delay: 0.5 }}
                 className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4"
               >
-                <motion.button
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                  type="button"
-                  onClick={() => setRegisterOpen(true)}
+                <Link
+                  to="/register"
                   className="rounded-xl bg-[#3d6b4f] px-7 py-3.5 text-sm font-semibold text-white shadow-lg shadow-[#3d6b4f]/25 hover:bg-[#355e46] transition"
                 >
                   Register your property
-                </motion.button>
+                </Link>
               </motion.div>
 
               {/* Trust strip */}
@@ -726,15 +720,12 @@ export function LandingPage() {
             Register your hotel, guesthouse, or short-stay property today.
           </p>
           <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
-            <motion.button
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-              type="button"
-              onClick={() => setRegisterOpen(true)}
+            <Link
+              to="/register"
               className="rounded-xl bg-[#3d6b4f] px-8 py-3.5 text-sm font-semibold text-white shadow-lg shadow-[#3d6b4f]/30 hover:bg-[#355e46] transition"
             >
               Register your property
-            </motion.button>
+            </Link>
           </div>
         </motion.div>
       </motion.section>
@@ -852,8 +843,6 @@ export function LandingPage() {
           </div>
         </div>
       </footer>
-
-      <RegisterOrgModal open={registerOpen} onClose={() => setRegisterOpen(false)} />
     </div>
   )
 }
