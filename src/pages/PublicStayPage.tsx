@@ -798,14 +798,6 @@ export function PublicStayPage() {
           )
         )}
 
-        {/* House Rules */}
-        {listing.houseRules && (
-          <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
-            <h2 className="text-base font-bold text-stone-900 mb-2">House Rules &amp; Policies</h2>
-            <p className="text-sm text-stone-600 whitespace-pre-line">{listing.houseRules}</p>
-          </section>
-        )}
-
         {/* Location & Contact Information */}
         <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
           <h2 className="text-lg font-bold text-stone-900 mb-4">Location & Front Desk Contact</h2>

@@ -71,6 +71,12 @@ export function NewBookingDialog({
   )
 
   const [roomId, setRoomId] = useState(preselectedRoomId ?? '')
+  const [floorFilter, setFloorFilter] = useState<number | 'all'>('all')
+
+  const floors = useMemo(
+    () => [...new Set(rooms.map((r) => r.floor))].sort((a, b) => a - b),
+    [rooms],
+  )
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
@@ -595,6 +601,28 @@ export function NewBookingDialog({
           </div>
         ) : (
           <>
+            {floors.length > 1 && (
+              <FormControl fullWidth size="small">
+                <InputLabel>Floor</InputLabel>
+                <Select
+                  label="Floor"
+                  value={floorFilter}
+                  onChange={(e) => {
+                    const val = e.target.value as number | 'all'
+                    setFloorFilter(val)
+                    setRoomId('')
+                  }}
+                >
+                  <MenuItem value="all">All floors</MenuItem>
+                  {floors.map((f) => (
+                    <MenuItem key={f} value={f}>
+                      Floor {f}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            )}
+
             <FormControl fullWidth required size="small">
               <InputLabel>{isAirbnb ? 'Unit / Apartment' : 'Room'}</InputLabel>
               <Select
@@ -602,13 +630,17 @@ export function NewBookingDialog({
                 value={roomId}
                 onChange={(e) => setRoomId(e.target.value)}
               >
-                {freeRooms.map((room) => (
+                {freeRooms
+                  .filter((r) => floorFilter === 'all' || r.floor === floorFilter)
+                  .map((room) => (
                   <MenuItem key={room.id} value={room.id}>
                     {isAirbnb ? `Unit ${room.number}` : `Room ${room.number}`} —{' '}
                     {roomHasAirConditioning(room) ? 'AC' : 'Non-AC'} ({room.type})
                   </MenuItem>
                 ))}
-                {bookedRooms.map((room) => (
+                {bookedRooms
+                  .filter((r) => floorFilter === 'all' || r.floor === floorFilter)
+                  .map((room) => (
                   <MenuItem key={room.id} value={room.id} disabled>
                     {isAirbnb ? `Unit ${room.number}` : `Room ${room.number}`} — Booked for these
                     dates

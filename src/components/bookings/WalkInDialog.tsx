@@ -53,6 +53,8 @@ export function WalkInDialog({ open, onClose, preselectedRoomId }: WalkInDialogP
 
   const [step, setStep] = useState<Step>(preselectedRoomId ? 'rate' : 'room')
   const [roomId, setRoomId] = useState(preselectedRoomId ?? '')
+  const [floorFilter, setFloorFilter] = useState<number | 'all'>('all')
+  const [typeFilter, setTypeFilter] = useState<string>('all')
   const [rateType, setRateType] = useState<BookingRateType>(isNightlyModel ? 'nightly' : 'two_hours')
   const [hours, setHours] = useState(1)
   const [nights, setNights] = useState(1)
@@ -237,21 +239,85 @@ export function WalkInDialog({ open, onClose, preselectedRoomId }: WalkInDialogP
               <p className="text-sm text-[var(--color-muted)]">
                 {isAirbnb ? 'Tap an available unit / apartment' : 'Tap an available room'}
               </p>
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                {walkInRooms.map((room) => (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[...new Set(walkInRooms.map((r) => r.floor))]
+                  .sort((a, b) => a - b)
+                  .length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setFloorFilter('all')}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                        floorFilter === 'all'
+                          ? 'bg-[var(--color-ink)] text-white'
+                          : 'bg-[var(--color-cream)] text-[var(--color-muted)]'
+                      }`}
+                    >
+                      All Floors
+                    </button>
+                    {[...new Set(walkInRooms.map((r) => r.floor))]
+                      .sort((a, b) => a - b)
+                      .map((f) => (
+                        <button
+                          key={f}
+                          type="button"
+                          onClick={() => setFloorFilter(f)}
+                          className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                            floorFilter === f
+                              ? 'bg-[var(--color-ink)] text-white'
+                              : 'bg-[var(--color-cream)] text-[var(--color-muted)]'
+                          }`}
+                        >
+                          Floor {f}
+                        </button>
+                      ))}
+                  </>
+                )}
+                {(['all', 'single', 'double', 'deluxe', 'suite'] as const).map((t) => (
                   <button
-                    key={room.id}
+                    key={t}
                     type="button"
-                    onClick={() => {
-                      setRoomId(room.id)
-                      setStep('rate')
-                    }}
-                    className="rounded-xl border-2 border-[var(--color-line)] bg-white py-4 text-xl font-semibold transition-colors hover:border-[var(--color-accent)] active:scale-[0.98]"
+                    onClick={() => setTypeFilter(t)}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-medium capitalize transition ${
+                      typeFilter === t
+                        ? 'bg-[var(--color-accent)] text-white'
+                        : 'bg-[var(--color-cream)] text-[var(--color-muted)]'
+                    }`}
                   >
-                    {isAirbnb && <span className="block text-[10px] text-[var(--color-muted)] font-normal uppercase">Unit</span>}
-                    {room.number}
+                    {t === 'all' ? 'All Types' : t}
                   </button>
                 ))}
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                {[...walkInRooms]
+                  .filter((r) => (floorFilter === 'all' ? true : r.floor === floorFilter))
+                  .filter((r) => (typeFilter === 'all' ? true : r.type === typeFilter))
+                  .sort((a, b) =>
+                    a.number.localeCompare(b.number, undefined, { numeric: true, sensitivity: 'base' }),
+                  )
+                  .map((room) => (
+                    <button
+                      key={room.id}
+                      type="button"
+                      onClick={() => {
+                        setRoomId(room.id)
+                        setStep('rate')
+                      }}
+                      className="flex flex-col items-start rounded-xl border border-[var(--color-line)] bg-white p-3.5 text-left transition-colors hover:border-[var(--color-accent)] hover:bg-[var(--color-cream)]/40 active:scale-[0.98]"
+                    >
+                      <div className="flex w-full items-center justify-between gap-1">
+                        <span className="text-lg font-semibold text-[var(--color-ink)]">
+                          {isAirbnb ? `Unit ${room.number}` : room.number}
+                        </span>
+                        <span className="text-[11px] font-medium text-[var(--color-muted)]">
+                          {room.hasAirConditioning ? 'AC' : 'Non-AC'}
+                        </span>
+                      </div>
+                      <span className="mt-1 text-xs capitalize text-[var(--color-muted)]">
+                        {room.type} · Floor {room.floor}
+                      </span>
+                    </button>
+                  ))}
               </div>
               {walkInRooms.length === 0 && (
                 <p className="text-sm text-rose-700">

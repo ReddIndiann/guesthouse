@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
-  addDoc,
   collection,
   deleteDoc,
   doc,
@@ -12,7 +11,6 @@ import {
 import { db } from '../lib/firebase'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Panel } from '../components/ui/Panel'
-import { useGuestplace } from '../context/GuestplaceContext'
 import { useTenant } from '../context/TenantContext'
 import { formatMoney } from '../utils/currency'
 
@@ -38,7 +36,6 @@ interface ServiceEntry {
 
 export function ServiceRequestsPage() {
   const { currentPropertyId } = useTenant()
-  const { rooms } = useGuestplace()
   const [entries, setEntries] = useState<ServiceEntry[]>([])
   const [copiedLink, setCopiedLink] = useState(false)
 
@@ -59,12 +56,6 @@ export function ServiceRequestsPage() {
   }, [currentPropertyId])
 
   const [filterKind, setFilterKind] = useState<'all' | EntryKind>('all')
-  const [kind, setKind] = useState<EntryKind>('room_service')
-  const [roomId, setRoomId] = useState('')
-  const [title, setTitle] = useState('')
-  const [notes, setNotes] = useState('')
-  const [priority, setPriority] = useState<Priority>('medium')
-  const [charge, setCharge] = useState('')
 
   const openComplaints = useMemo(
     () => entries.filter((e) => e.kind === 'complaint' && e.status !== 'resolved').length,
@@ -83,31 +74,6 @@ export function ServiceRequestsPage() {
     () => (filterKind === 'all' ? entries : entries.filter((e) => e.kind === filterKind)),
     [entries, filterKind],
   )
-
-  const handleAdd = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!title.trim() || !currentPropertyId) return
-    const room = rooms.find((r) => r.id === roomId)
-    const parsedCharge = charge.trim() ? parseFloat(charge) : undefined
-
-    await addDoc(collection(db, 'serviceRequests'), {
-      propertyId: currentPropertyId,
-      kind,
-      roomNumber: room ? room.number : 'General / Lobby',
-      roomLabel: room ? `Room ${room.number}` : 'General / Lobby',
-      title: title.trim(),
-      notes: notes.trim(),
-      priority,
-      chargeAmount: parsedCharge && !isNaN(parsedCharge) ? parsedCharge : null,
-      status: 'open',
-      source: 'staff',
-      createdAt: new Date().toISOString(),
-    })
-
-    setTitle('')
-    setNotes('')
-    setCharge('')
-  }
 
   const updateStatus = async (id: string, status: EntryStatus) => {
     await updateDoc(doc(db, 'serviceRequests', id), { status })
@@ -156,124 +122,8 @@ export function ServiceRequestsPage() {
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        {/* New Request / Complaint Form */}
-        <Panel className="lg:col-span-4 h-fit">
-          <h2 className="mb-4 text-sm font-semibold text-[var(--color-ink)]">New Entry</h2>
-          <form onSubmit={handleAdd} className="space-y-3.5">
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setKind('room_service')}
-                className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
-                  kind === 'room_service'
-                    ? 'border-[var(--color-accent)] bg-[var(--color-accent)]/10 text-[var(--color-accent)]'
-                    : 'border-[var(--color-line)] bg-white text-[var(--color-muted)]'
-                }`}
-              >
-                Room Service
-              </button>
-              <button
-                type="button"
-                onClick={() => setKind('complaint')}
-                className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
-                  kind === 'complaint'
-                    ? 'border-rose-500 bg-rose-50 text-rose-700'
-                    : 'border-[var(--color-line)] bg-white text-[var(--color-muted)]'
-                }`}
-              >
-                Complaint
-              </button>
-            </div>
-
-            <label className="flex flex-col gap-1 text-xs">
-              <span className="font-medium text-[var(--color-ink)]">Room</span>
-              <select
-                value={roomId}
-                onChange={(e) => setRoomId(e.target.value)}
-                className="rounded-lg border border-[var(--color-line)] bg-[var(--color-cream)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
-              >
-                <option value="">General / Lobby</option>
-                {rooms.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    Room {r.number} ({r.type})
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="flex flex-col gap-1 text-xs">
-              <span className="font-medium text-[var(--color-ink)]">
-                {kind === 'room_service' ? 'Item / Request *' : 'Issue / Complaint *'}
-              </span>
-              <input
-                type="text"
-                required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder={
-                  kind === 'room_service'
-                    ? 'e.g. Extra towels, Breakfast tray'
-                    : 'e.g. AC not cooling, Wi-Fi slow'
-                }
-                className="rounded-lg border border-[var(--color-line)] bg-[var(--color-cream)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
-              />
-            </label>
-
-            <div className="grid grid-cols-2 gap-2">
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="font-medium text-[var(--color-ink)]">Priority</span>
-                <select
-                  value={priority}
-                  onChange={(e) => setPriority(e.target.value as Priority)}
-                  className="rounded-lg border border-[var(--color-line)] bg-[var(--color-cream)] px-2.5 py-2 text-xs outline-none focus:border-[var(--color-accent)]"
-                >
-                  <option value="low">Low</option>
-                  <option value="medium">Medium</option>
-                  <option value="high">High</option>
-                </select>
-              </label>
-
-              {kind === 'room_service' && (
-                <label className="flex flex-col gap-1 text-xs">
-                  <span className="font-medium text-[var(--color-ink)]">
-                    Charge (GHS)
-                  </span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={charge}
-                    onChange={(e) => setCharge(e.target.value)}
-                    placeholder="Optional"
-                    className="rounded-lg border border-[var(--color-line)] bg-[var(--color-cream)] px-2.5 py-2 text-xs outline-none focus:border-[var(--color-accent)]"
-                  />
-                </label>
-              )}
-            </div>
-
-            <label className="flex flex-col gap-1 text-xs">
-              <span className="font-medium text-[var(--color-ink)]">Notes</span>
-              <textarea
-                rows={2}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Optional details…"
-                className="rounded-lg border border-[var(--color-line)] bg-[var(--color-cream)] px-3 py-2 text-xs outline-none focus:border-[var(--color-accent)]"
-              />
-            </label>
-
-            <button
-              type="submit"
-              className="w-full rounded-xl bg-[var(--color-accent)] py-2.5 text-sm font-medium text-white hover:opacity-90 transition"
-            >
-              Add {kind === 'room_service' ? 'Request' : 'Complaint'}
-            </button>
-          </form>
-        </Panel>
-
-        {/* Entries List */}
-        <Panel className="lg:col-span-8">
+      {/* Entries Queue (from Guest Requests) */}
+      <Panel>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-[var(--color-ink)]">Activity Queue</h2>
             <div className="flex gap-1.5">
@@ -368,8 +218,7 @@ export function ServiceRequestsPage() {
               ))}
             </ul>
           )}
-        </Panel>
-      </div>
+      </Panel>
     </div>
   )
 }
