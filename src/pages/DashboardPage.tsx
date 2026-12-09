@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { BookingReceiptDialog } from '../components/bookings/BookingReceiptDialog'
 import { Panel } from '../components/ui/Panel'
 import { PageHeader } from '../components/ui/PageHeader'
 import { StatCard } from '../components/dashboard/StatCard'
@@ -30,6 +31,7 @@ export function DashboardPage() {
     settings,
   } = useGuestplace()
   const [checkingInId, setCheckingInId] = useState<string | null>(null)
+  const [receiptBooking, setReceiptBooking] = useState<Booking | null>(null)
   const [checkoutBooking, setCheckoutBooking] = useState<Booking | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
@@ -313,6 +315,13 @@ export function DashboardPage() {
                           {status.label}
                         </span>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => setReceiptBooking(booking)}
+                        className="rounded-lg border border-[var(--color-line)] bg-white px-2.5 py-1 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-cream)] transition"
+                      >
+                        Receipt
+                      </button>
                     </div>
                   </li>
                 )
@@ -424,6 +433,11 @@ export function DashboardPage() {
         room={checkoutBooking ? getRoom(checkoutBooking.roomId) ?? null : null}
         guestName={checkoutBooking ? getGuest(checkoutBooking.guestId)?.name : undefined}
         onConfirmCheckout={handleConfirmCheckout}
+      />
+      <BookingReceiptDialog
+        booking={receiptBooking}
+        open={Boolean(receiptBooking)}
+        onClose={() => setReceiptBooking(null)}
       />
     </div>
   )

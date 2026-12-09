@@ -422,11 +422,13 @@ export function SettingsPage() {
     setError(null)
     setSavedMessage(null)
 
-    const nextSettings: PropertySettings = {
-      ...form,
-      ratesConfigured: true,
-      showPublicRates: form.showPublicRates ?? Boolean(form.ratesConfigured),
-    }
+    const nextSettings: PropertySettings = JSON.parse(
+      JSON.stringify({
+        ...form,
+        ratesConfigured: true,
+        showPublicRates: form.showPublicRates ?? Boolean(form.ratesConfigured),
+      }),
+    )
 
     try {
       await updateSettings(nextSettings)
