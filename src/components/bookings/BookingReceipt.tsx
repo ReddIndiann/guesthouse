@@ -1,4 +1,5 @@
 import QRCode from 'react-qr-code'
+const QRCodeSvg = (QRCode as unknown as { default?: typeof QRCode }).default || QRCode
 import { useTenant } from '../../context/TenantContext'
 import type { Booking, Guest, PropertySettings, Room } from '../../types'
 import { formatMoney } from '../../utils/currency'
@@ -163,7 +164,7 @@ export function BookingReceipt({ settings, booking, guest, room }: BookingReceip
             Room Service &amp; Support
           </p>
           <div className="mx-auto my-2 inline-block rounded-lg border border-[var(--color-line)] bg-white p-2">
-            <QRCode
+            <QRCodeSvg
               value={`${window.location.origin}/guest-service/${currentPropertyId}?room=${encodeURIComponent(
                 room?.number || '',
               )}&guest=${encodeURIComponent(guest?.name || '')}`}
