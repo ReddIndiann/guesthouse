@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import { useGuestplace } from '../../context/GuestplaceContext'
 import type { Room, RoomType } from '../../types'
 
 interface BulkAddRoomsDialogProps {
@@ -37,6 +38,10 @@ export function BulkAddRoomsDialog({
   existingRooms,
   onAddRoom,
 }: BulkAddRoomsDialogProps) {
+  const { settings } = useGuestplace()
+  const isAirbnb = settings.propertyType === 'airbnb'
+  const isResort = settings.propertyType === 'resort'
+  const unitLabel = isAirbnb ? 'Unit' : 'Room'
   const [mode, setMode] = useState<'range' | 'list'>('range')
   const [rangeStart, setRangeStart] = useState('101')
   const [rangeEnd, setRangeEnd] = useState('105')
@@ -145,9 +150,12 @@ export function BulkAddRoomsDialog({
       <div className="w-full max-w-2xl rounded-2xl border border-[var(--color-line)] bg-white p-6 shadow-xl max-h-[92vh] overflow-y-auto">
         <div className="mb-4 flex items-center justify-between">
           <div>
-            <h2 className="text-base font-semibold text-[var(--color-ink)]">Bulk add rooms</h2>
+            <h2 className="text-base font-semibold text-[var(--color-ink)]">
+              Bulk add {isAirbnb ? 'units' : 'rooms'}
+            </h2>
             <p className="text-xs text-[var(--color-muted)]">
-              Generate rooms by range or list, then tweak individual rooms before saving.
+              Generate {isAirbnb ? 'units' : 'rooms'} by range or list, then tweak individual{' '}
+              {isAirbnb ? 'units' : 'rooms'} before saving.
             </p>
           </div>
           <button
@@ -240,10 +248,10 @@ export function BulkAddRoomsDialog({
                   onChange={(e) => setDefaultType(e.target.value as RoomType)}
                   className="rounded-lg border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-xs"
                 >
-                  <option value="single">Single</option>
-                  <option value="double">Double</option>
-                  <option value="deluxe">Deluxe</option>
-                  <option value="suite">Suite</option>
+                  <option value="single">{isAirbnb ? 'Studio' : isResort ? 'Chalet' : 'Single'}</option>
+                  <option value="double">{isAirbnb ? '1-Bed Unit' : isResort ? 'Villa' : 'Double'}</option>
+                  <option value="deluxe">{isAirbnb ? '2-Bed Unit' : 'Deluxe'}</option>
+                  <option value="suite">{isAirbnb ? 'Penthouse' : 'Suite'}</option>
                 </select>
               </label>
               <label className="flex flex-col gap-1 text-xs">
@@ -504,7 +512,7 @@ export function BulkAddRoomsDialog({
               disabled={submitting || drafts.length === 0}
               className="rounded-xl bg-[var(--color-accent)] px-5 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
             >
-              {submitting ? 'Adding…' : `Add ${drafts.length} ${drafts.length === 1 ? 'Room' : 'Rooms'}`}
+              {submitting ? 'Adding…' : `Add ${drafts.length} ${drafts.length === 1 ? unitLabel : `${unitLabel}s`}`}
             </button>
           </div>
         </form>

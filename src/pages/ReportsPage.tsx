@@ -11,6 +11,7 @@ import {
   weekStartFrom,
 } from '../utils/analytics'
 import { todayISO } from '../utils/dates'
+import { generateGeminiInsight, isGeminiConfigured } from '../lib/gemini'
 import { formatMoney } from '../utils/currency'
 import { downloadCsv } from '../utils/exportCsv'
 import { rateTypeReportLabel } from '../utils/reports'
@@ -64,7 +65,20 @@ export function ReportsPage() {
     return periodExpenses.reduce((sum, e) => sum + e.amount, 0)
   }, [periodExpenses])
 
+  const [aiInsight, setAiInsight] = useState<string | null>(null)
+  const [aiLoading, setAiLoading] = useState(false)
   const netOperatingIncome = analytics.totalRevenue - totalExpenseAmount
+
+  const handleAiBriefing = async () => {
+    setAiLoading(true)
+    try {
+      const prompt = `You are a hospitality operations advisor. In 2-3 concise sentences, give an owner briefing and one pricing/operations tip based on: Occupancy ${analytics.occupancyPercent}%, Gross Revenue ${formatMoney(analytics.totalRevenue)}, Expenses ${formatMoney(totalExpenseAmount)}, Net Income ${formatMoney(netOperatingIncome)}, Bookings ${analytics.bookingCount}, ADR ${formatMoney(analytics.adr)}.`
+      const text = await generateGeminiInsight(prompt)
+      setAiInsight(text || 'Unable to generate AI briefing right now.')
+    } finally {
+      setAiLoading(false)
+    }
+  }
 
   // Category breakdown for expenses
   const expensesByCategory = useMemo(() => {
@@ -173,9 +187,21 @@ export function ReportsPage() {
           </div>
 
           <Panel className="mb-6 bg-[var(--color-cream)]/60">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]">
-              Owner Summary
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]">
+                Owner Summary
+              </p>
+              {isGeminiConfigured() && (
+                <button
+                  type="button"
+                  disabled={aiLoading}
+                  onClick={handleAiBriefing}
+                  className="rounded-lg border border-[var(--color-line)] bg-white px-3 py-1 text-[11px] font-semibold text-[var(--color-ink)] hover:border-[var(--color-accent)] disabled:opacity-50 transition"
+                >
+                  {aiLoading ? 'Analyzing…' : 'AI Briefing'}
+                </button>
+              )}
+            </div>
             <p className="mt-1 text-sm text-[var(--color-ink)]">
               Occupancy is <strong>{analytics.occupancyPercent}%</strong> with{' '}
               <strong>{formatMoney(analytics.totalRevenue)}</strong> gross revenue and{' '}
@@ -183,11 +209,12 @@ export function ReportsPage() {
               {analytics.bookingCount === 1 ? 'booking' : 'bookings'}).
             </p>
             <p className="mt-1.5 text-xs text-[var(--color-muted)]">
-              {analytics.occupancyPercent >= 80
-                ? 'Rate tip: Demand is high (80%+). Consider raising weekend or peak daily rates.'
-                : analytics.occupancyPercent < 35
-                  ? 'Rate tip: Occupancy is below 35%. Consider promoting short-stay hourly tiers or a mid-week discount.'
-                  : 'Rate tip: Occupancy is steady. Keep monitoring hourly vs. full-day mix.'}
+              {aiInsight ||
+                (analytics.occupancyPercent >= 80
+                  ? 'Rate tip: Demand is high (80%+). Consider raising weekend or peak daily rates.'
+                  : analytics.occupancyPercent < 35
+                    ? 'Rate tip: Occupancy is below 35%. Consider promoting short-stay hourly tiers or a mid-week discount.'
+                    : 'Rate tip: Occupancy is steady. Keep monitoring hourly vs. full-day mix.')}
             </p>
           </Panel>
 

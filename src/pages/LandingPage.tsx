@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { ExploreStaysSection } from '../components/landing/ExploreStaysSection'
 import {
   motion,
   AnimatePresence,
@@ -427,6 +428,8 @@ export function LandingPage() {
           </div>
         </div>
       </section>
+
+      <ExploreStaysSection />
 
       {/* ================= Stats (Prayer House) ================= */}
       <motion.section
