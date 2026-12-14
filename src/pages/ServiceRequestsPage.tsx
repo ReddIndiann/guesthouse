@@ -9,6 +9,7 @@ import {
   where,
 } from 'firebase/firestore'
 import { db } from '../lib/firebase'
+import { generateGeminiInsight, isGeminiConfigured } from '../lib/gemini'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Panel } from '../components/ui/Panel'
 import { useTenant } from '../context/TenantContext'
@@ -38,6 +39,8 @@ export function ServiceRequestsPage() {
   const { currentPropertyId } = useTenant()
   const [entries, setEntries] = useState<ServiceEntry[]>([])
   const [copiedLink, setCopiedLink] = useState(false)
+  const [draftingId, setDraftingId] = useState<string | null>(null)
+  const [draftReplies, setDraftReplies] = useState<Record<string, string>>({})
 
   useEffect(() => {
     if (!currentPropertyId) return
@@ -82,6 +85,19 @@ export function ServiceRequestsPage() {
   const removeEntry = async (entry: ServiceEntry) => {
     if (!window.confirm(`Delete "${entry.title}"?`)) return
     await deleteDoc(doc(db, 'serviceRequests', entry.id))
+  }
+
+  const handleDraftReply = async (entry: ServiceEntry) => {
+    setDraftingId(entry.id)
+    try {
+      const prompt = `Write a short, polite 2-sentence hospitality front-desk reply to a guest (${entry.guestName || 'Guest'} in ${entry.roomLabel || entry.roomNumber || 'their room'}) regarding their ${entry.kind === 'complaint' ? 'complaint' : 'room service request'}: "${entry.title}". Notes: "${entry.notes || 'none'}".`
+      const text = await generateGeminiInsight(prompt)
+      if (text) {
+        setDraftReplies((prev) => ({ ...prev, [entry.id]: text }))
+      }
+    } finally {
+      setDraftingId(null)
+    }
   }
 
   return (
@@ -205,6 +221,16 @@ export function ServiceRequestsPage() {
                         <option value="in_progress">In Progress</option>
                         <option value="resolved">Resolved</option>
                       </select>
+                      {isGeminiConfigured() && (
+                        <button
+                          type="button"
+                          disabled={draftingId === entry.id}
+                          onClick={() => handleDraftReply(entry)}
+                          className="rounded-lg border border-[var(--color-line)] bg-white px-2.5 py-1 text-xs font-medium text-[var(--color-ink)] hover:border-[var(--color-accent)] disabled:opacity-50 transition"
+                        >
+                          {draftingId === entry.id ? 'Drafting…' : 'AI Reply'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => removeEntry(entry)}
@@ -214,6 +240,12 @@ export function ServiceRequestsPage() {
                       </button>
                     </div>
                   </div>
+                  {draftReplies[entry.id] && (
+                    <div className="mt-3 rounded-lg border border-[var(--color-line)] bg-white p-3 text-xs text-[var(--color-ink)]">
+                      <p className="font-semibold text-[var(--color-muted)] mb-1">Suggested Reply:</p>
+                      <p>{draftReplies[entry.id]}</p>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

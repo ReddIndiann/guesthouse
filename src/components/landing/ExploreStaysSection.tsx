@@ -26,7 +26,7 @@ export function ExploreStaysSection() {
   const [locating, setLocating] = useState(false)
 
   useEffect(() => {
-    getDocs(query(collection(db, 'publicProperties'), limit(24)))
+    getDocs(query(collection(db, 'publicProperties'), limit(100)))
       .then((snap) => {
         setListings(
           snap.docs.map((d) => ({
@@ -75,7 +75,7 @@ export function ExploreStaysSection() {
     if (userCoords) {
       items.sort((a, b) => (a.distanceKm ?? 99999) - (b.distanceKm ?? 99999))
     }
-    return items.slice(0, 6)
+    return items
   }, [listings, category, search, userCoords])
 
   return (

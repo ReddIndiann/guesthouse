@@ -12,7 +12,7 @@ service cloud.firestore {
     }
 
     function hasStaffProfile() {
-      return isSignedIn() && staffDoc().exists();
+      return isSignedIn() && exists(/databases/$(database)/documents/staff/$(request.auth.uid));
     }
 
     function staffPropertyId() {

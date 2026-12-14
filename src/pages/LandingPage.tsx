@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ExploreStaysSection } from '../components/landing/ExploreStaysSection'
 import {
   motion,
   AnimatePresence,
@@ -323,8 +322,8 @@ export function LandingPage() {
                 transition={{ delay: 0.4 }}
                 className="mx-auto mt-6 max-w-2xl lg:mx-0 lg:max-w-none text-sm sm:text-base text-[#6b6358] leading-relaxed"
               >
-                Run your front desk, interactive room tape chart, hourly &amp; daily bookings, housekeeping,
-                and public stay page from one fast, modern workspace.
+                Discover verified hotels, guesthouses, and short-stay apartments—or run your own
+                front desk, room tape chart, hourly &amp; daily bookings, and housekeeping from one workspace.
               </motion.p>
 
               <motion.div
@@ -338,6 +337,12 @@ export function LandingPage() {
                   className="rounded-xl bg-[#3d6b4f] px-7 py-3.5 text-sm font-semibold text-white shadow-lg shadow-[#3d6b4f]/25 hover:bg-[#355e46] transition"
                 >
                   Register your property
+                </Link>
+                <Link
+                  to="/explore"
+                  className="rounded-xl border border-[#ebe6de] bg-white px-7 py-3.5 text-sm font-medium text-[#1a1814] hover:bg-[#f3f1ea] transition"
+                >
+                  Explore Stays
                 </Link>
               </motion.div>
 
@@ -428,8 +433,6 @@ export function LandingPage() {
           </div>
         </div>
       </section>
-
-      <ExploreStaysSection />
 
       {/* ================= Stats (Prayer House) ================= */}
       <motion.section

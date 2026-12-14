@@ -1,23 +1,27 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app'
 import { getAnalytics, isSupported, logEvent, type Analytics } from 'firebase/analytics'
 import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check'
-import { getAuth, type Auth } from 'firebase/auth'
-import { getFirestore, type Firestore } from 'firebase/firestore'
+import { connectAuthEmulator, getAuth, type Auth } from 'firebase/auth'
+import { connectFirestoreEmulator, getFirestore, type Firestore } from 'firebase/firestore'
 
-// TODO: move back to env vars once Vercel env is configured
 export const firebaseConfig = {
-  apiKey: 'AIzaSyCyP0_nG0oiU75yzX7pkY1F6siBe8K6UrE',
-  authDomain: 'guesthouse-5a1ff.firebaseapp.com',
-  projectId: 'guesthouse-5a1ff',
-  storageBucket: 'guesthouse-5a1ff.firebasestorage.app',
-  messagingSenderId: '647984315754',
-  appId: '1:647984315754:web:5fe9f77f817c7a022b3913',
-  measurementId: 'G-M0D9ZKQT2F',
+  apiKey: (import.meta.env.VITE_FIREBASE_API_KEY as string) || 'AIzaSyCyP0_nG0oiU75yzX7pkY1F6siBe8K6UrE',
+  authDomain: (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string) || 'guesthouse-5a1ff.firebaseapp.com',
+  projectId: (import.meta.env.VITE_FIREBASE_PROJECT_ID as string) || 'guesthouse-5a1ff',
+  storageBucket: (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as string) || 'guesthouse-5a1ff.firebasestorage.app',
+  messagingSenderId: (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as string) || '647984315754',
+  appId: (import.meta.env.VITE_FIREBASE_APP_ID as string) || '1:647984315754:web:5fe9f77f817c7a022b3913',
+  measurementId: (import.meta.env.VITE_FIREBASE_MEASUREMENT_ID as string) || 'G-M0D9ZKQT2F',
 }
 
 export const app: FirebaseApp = initializeApp(firebaseConfig)
 export const auth: Auth = getAuth(app)
 export const db: Firestore = getFirestore(app)
+
+if (typeof window !== 'undefined' && import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true') {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true })
+  connectFirestoreEmulator(db, '127.0.0.1', 8080)
+}
 
 const recaptchaSiteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY as string | undefined
 if (typeof window !== 'undefined' && recaptchaSiteKey) {

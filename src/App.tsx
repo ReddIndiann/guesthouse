@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { ProtectedRoute } from './components/auth/ProtectedRoute'
 import { PendingApprovalScreen } from './components/auth/PendingApprovalScreen'
 import { OrgStatusScreen } from './components/auth/OrgStatusScreen'
@@ -26,6 +26,7 @@ import { SuggestionPage } from './pages/SuggestionPage'
 const PublicStayPage = lazy(() => import('./pages/PublicStayPage').then((m) => ({ default: m.PublicStayPage })))
 import { InviteAcceptancePage } from './pages/InviteAcceptancePage'
 const RegisterPage = lazy(() => import('./pages/RegisterPage').then((m) => ({ default: m.RegisterPage })))
+const ExplorePage = lazy(() => import('./pages/ExplorePage').then((m) => ({ default: m.ExplorePage })))
 const ServiceRequestsPage = lazy(() => import('./pages/ServiceRequestsPage').then((m) => ({ default: m.ServiceRequestsPage })))
 const GuestServicePage = lazy(() => import('./pages/GuestServicePage').then((m) => ({ default: m.GuestServicePage })))
 const TermsPage = lazy(() => import('./pages/TermsPage').then((m) => ({ default: m.TermsPage })))
@@ -51,8 +52,15 @@ function ReportsGuard() {
 }
 
 function TenantStatusGate() {
-  const { organization, orgLoading, isSuperAdmin, isPendingApproval, isSuspended, isRejected } =
-    useTenant()
+  const {
+    organization,
+    orgLoading,
+    isSuperAdmin,
+    currentPropertyId,
+    isPendingApproval,
+    isSuspended,
+    isRejected,
+  } = useTenant()
 
   if (orgLoading) {
     return <LoadingScreen message="Loading workspace…" />
@@ -74,6 +82,11 @@ function TenantStatusGate() {
         />
       )
     }
+  }
+
+  const { pathname } = useLocation()
+  if (isSuperAdmin && !currentPropertyId && pathname !== '/admin') {
+    return <Navigate to="/admin" replace />
   }
 
   return <Outlet />
@@ -120,6 +133,7 @@ function App() {
           <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          <Route path="/explore" element={<ExplorePage />} />
           <Route path="/invite/:token" element={<InviteAcceptancePage />} />
           <Route path="/folio/:token" element={<FolioPage />} />
           <Route path="/suggestions/:token" element={<SuggestionPage />} />
